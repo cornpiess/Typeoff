@@ -55,7 +55,11 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 
 - 首页是 `ui/NotesActivity`（双列瀑布流），设置和引导在 `ui/SettingsActivity`。
 - `note/RecordingService` 运行在 `:ai` 进程，与输入法共用 `ai/ModelHub` 里的模型，结果写入 `filesDir/notes/<id>/note.json`。
-- 录音中按声纹临时归类（不够准），停止后用整段分析（pyannote + CAM++）重新切分；超过 20 分钟跳过整段分析，单次最长 60 分钟。
+- **首要目标是转写完整**：录音首尾相接地切成 3–8 秒的段（`note/Processing.kt` 的 `Segmenter`），全部识别，不删语气词。
+- 边录边出字：空闲时识别正在说的部分，写进 `note.partial`。
+- 停止后只用整段分析（pyannote + CAM++）给已有小句分配说话人，**不要重新识别**。超过 20 分钟跳过，单次最长 60 分钟。
+- 不自动摘要。用户点“校对错别字”才用整理模型，用户会把文字复制给更强的模型。
+- 电脑模拟实测（2026-12-29）：远场、混响、噪声是识别差的主因；降噪（GTCRN、DPDFNet）反而更差，Paraformer 不如 SenseVoice，FireRedASR2 慢 8 倍且无稳定优势。
 - 参考过的同类开源项目：Summarised、Andrecord、MeetingMins（只参考做法，没有复制代码）。
 
 ## 待办（按优先级）

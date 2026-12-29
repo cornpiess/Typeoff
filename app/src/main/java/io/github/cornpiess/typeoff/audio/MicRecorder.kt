@@ -9,14 +9,17 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 
 /** 音频只在内存中分块传递，不落盘。 */
-class MicRecorder(private val maxSeconds: Int = 60) : Recorder {
+class MicRecorder(
+    private val maxSeconds: Int = 60,
+    private val source: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+) : Recorder {
     @SuppressLint("MissingPermission") // 调用方已检查
     override fun record(shouldStop: () -> Boolean) = flow {
         val minBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
         val audio = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+            source, SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
             maxOf(minBuffer, CHUNK * 4),
         )

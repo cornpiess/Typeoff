@@ -34,7 +34,8 @@ class SpeakerEngine(directory: File) {
         }
     }
 
-    fun diarize(samples: ShortArray): List<SpeakerSegment> {
+    /** [count] 为 0 时自动估计人数。 */
+    fun diarize(samples: ShortArray, count: Int = 0): List<SpeakerSegment> {
         check(isReady) { "声纹模型未下载" }
         val diarization = OfflineSpeakerDiarization(
             config = OfflineSpeakerDiarizationConfig(
@@ -44,7 +45,7 @@ class SpeakerEngine(directory: File) {
                 ),
                 embedding = embeddingConfig(),
                 // 人数未知时按相似度阈值聚类
-                clustering = FastClusteringConfig(numClusters = -1, threshold = 0.5f),
+                clustering = FastClusteringConfig(numClusters = if (count > 0) count else -1, threshold = 0.5f),
                 minDurationOn = 0.3f,
                 minDurationOff = 0.5f,
             ),

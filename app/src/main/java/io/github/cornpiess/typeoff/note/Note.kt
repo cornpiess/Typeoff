@@ -6,6 +6,9 @@ import org.json.JSONObject
 /** [speaker] 从 0 开始；-1 表示未识别。 */
 data class Turn(val speaker: Int, val startMs: Long, val endMs: Long, val text: String)
 
+/** 识别出的一个小句。保留下来，重新区分说话人时不用再识别。 */
+data class Clause(val startMs: Long, val endMs: Long, val text: String)
+
 enum class NoteStatus { RECORDING, PROCESSING, DONE }
 
 data class Note(
@@ -16,20 +19,25 @@ data class Note(
     val status: NoteStatus = NoteStatus.RECORDING,
     val turns: List<Turn> = emptyList(),
     val names: Map<Int, String> = emptyMap(),
-    /** 录音过程中分段生成的要点。 */
-    val sections: List<String> = emptyList(),
-    val summary: String = "",
+    val clauses: List<Clause> = emptyList(),
+    /** 校对后的文字，和 [turns] 一一对应；空表示没校对过。 */
+    val corrected: List<String> = emptyList(),
+    /** 正在说、还没定稿的文字。 */
+    val partial: String = "",
     val progress: String = "",
 ) {
     val speakers: List<Int> get() = turns.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
 
     fun nameOf(speaker: Int) = names[speaker] ?: if (speaker < 0) "说话人" else "说话人 ${'A' + speaker % 26}"
 
-    val title: String
-        get() = summary.ifBlank { turns.joinToString("") { it.text } }
-            .lineSequence().firstOrNull().orEmpty().take(24).ifBlank { "新录音" }
+    val title: String get() = turns.firstOrNull()?.text?.take(24) ?: "新录音"
 
-    fun transcript() = turns.joinToString("\n") { "${nameOf(it.speaker)}：${it.text}" }
+    fun textOf(index: Int, useCorrected: Boolean) =
+        (if (useCorrected) corrected.getOrNull(index) else null) ?: turns[index].text
+
+    fun transcript(useCorrected: Boolean = false) = turns.indices.joinToString("\n") {
+        "${nameOf(turns[it].speaker)}：${textOf(it, useCorrected)}"
+    }
 
     fun toJson(): String = JSONObject()
         .put("id", id)
@@ -46,31 +54,38 @@ data class Note(
             ),
         )
         .put("names", JSONObject(names.mapKeys { it.key.toString() }))
-        .put("sections", JSONArray(sections))
-        .put("summary", summary)
+        .put("clauses", JSONArray(clauses.map { JSONObject().put("start", it.startMs).put("end", it.endMs).put("text", it.text) }))
+        .put("corrected", JSONArray(corrected))
+        .put("partial", partial)
         .put("progress", progress)
         .toString()
 
     companion object {
         fun fromJson(text: String): Note {
             val json = JSONObject(text)
-            val turns = json.getJSONArray("turns")
+            fun <T> list(key: String, read: (JSONArray, Int) -> T): List<T> {
+                val array = json.optJSONArray(key) ?: return emptyList()
+                return List(array.length()) { read(array, it) }
+            }
             val names = json.getJSONObject("names")
-            val sections = json.getJSONArray("sections")
             return Note(
                 id = json.getString("id"),
                 createdAt = json.getLong("createdAt"),
                 updatedAt = json.getLong("updatedAt"),
                 durationMs = json.getLong("durationMs"),
                 status = NoteStatus.valueOf(json.getString("status")),
-                turns = List(turns.length()) {
-                    val turn = turns.getJSONObject(it)
+                turns = list("turns") { array, i ->
+                    val turn = array.getJSONObject(i)
                     Turn(turn.getInt("speaker"), turn.getLong("start"), turn.getLong("end"), turn.getString("text"))
                 },
                 names = names.keys().asSequence().associate { it.toInt() to names.getString(it) },
-                sections = List(sections.length()) { sections.getString(it) },
-                summary = json.getString("summary"),
-                progress = json.getString("progress"),
+                clauses = list("clauses") { array, i ->
+                    val clause = array.getJSONObject(i)
+                    Clause(clause.getLong("start"), clause.getLong("end"), clause.getString("text"))
+                },
+                corrected = list("corrected") { array, i -> array.getString(i) },
+                partial = json.optString("partial"),
+                progress = json.optString("progress"),
             )
         }
     }

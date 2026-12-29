@@ -22,6 +22,8 @@ class ModelHub private constructor(context: Context) {
     private val llmLock = Mutex()
 
     private val asr = SenseVoiceEngine(File(ModelStore.root(context), "asr"))
+    // 录音笔记固定按中文识别（夹杂的英文仍能识别）；只在用到时才占内存
+    private val noteAsr = SenseVoiceEngine(File(ModelStore.root(context), "asr"), language = "zh")
     private val llm = LiteRtPolishEngine({ ModelStore.activePolish(context) }, context.cacheDir, context.filesDir)
 
     suspend fun <T> recognize(block: (AsrEngine) -> T): T = asrLock.withLock {
@@ -38,8 +40,22 @@ class ModelHub private constructor(context: Context) {
         }
     }
 
+    suspend fun <T> recognizeNote(block: (AsrEngine) -> T): T = asrLock.withLock {
+        withContext(asrDispatcher) {
+            // 录音时不需要输入法的那一份
+            asr.release()
+            noteAsr.load()
+            block(noteAsr)
+        }
+    }
+
     suspend fun release() {
-        asrLock.withLock { withContext(asrDispatcher) { asr.release() } }
+        asrLock.withLock {
+            withContext(asrDispatcher) {
+                asr.release()
+                noteAsr.release()
+            }
+        }
         llmLock.withLock { withContext(llmDispatcher) { llm.release() } }
     }
 

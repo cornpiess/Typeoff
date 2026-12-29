@@ -4,6 +4,16 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import java.io.File
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
@@ -30,7 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -99,7 +109,7 @@ private fun NotesScreen() {
     LaunchedEffect(revision) {
         while (true) {
             notes = withContext(Dispatchers.IO) { store.list() }
-            delay(if (notes.any { it.status != NoteStatus.DONE }) 500 else 2000)
+            delay(if (notes.any { it.status != NoteStatus.DONE }) 300 else 2000)
         }
     }
 
@@ -198,7 +208,7 @@ private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = open)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val excerpt = note.summary.ifBlank { note.transcript() }
+            val excerpt = note.transcript()
             if (excerpt.isNotBlank()) {
                 Text(
                     excerpt,
@@ -226,10 +236,15 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(note.id) { onDispose { player?.release(); player = null } }
     val done = note.status == NoteStatus.DONE
+    var showCorrected by rememberSaveable(note.id) { mutableStateOf(true) }
+    var counting by remember { mutableStateOf(false) }
+    val corrected = showCorrected && note.corrected.isNotEmpty()
+    val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     // 录音时跟随最新内容
-    LaunchedEffect(note.turns.size) {
-        if (note.status == NoteStatus.RECORDING && note.turns.isNotEmpty()) list.animateScrollToItem(list.layoutInfo.totalItemsCount)
+    LaunchedEffect(note.turns, note.partial) {
+        val count = list.layoutInfo.totalItemsCount
+        if (note.status == NoteStatus.RECORDING && count > 0) list.scrollToItem(count - 1, Int.MAX_VALUE / 2)
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
@@ -257,7 +272,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                 ) { Text(if (player == null) "播放" else "停止播放") }
                 TextButton(
                     onClick = {
-                        val text = listOf(note.summary, note.transcript()).filter { it.isNotBlank() }.joinToString("\n\n")
+                        val text = note.transcript(corrected)
                         context.getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Typeoff", text))
                         Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
@@ -271,22 +286,49 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
             NoteStatus.PROCESSING -> note.progress.ifBlank { "整理中" }
             NoteStatus.DONE -> note.title
         }
+        if (done && note.progress.isNotBlank()) Text(note.progress, color = MaterialTheme.colorScheme.error)
         Text(status, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
         if (note.status == NoteStatus.PROCESSING) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val points = if (note.summary.isNotBlank()) listOf(note.summary) else note.sections
-            if (points.isNotEmpty()) {
-                item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (done) "摘要" else "阶段要点", style = MaterialTheme.typography.titleSmall)
-                            points.forEach { Text(it) }
+        if (done) {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                if (note.turns.isNotEmpty()) {
+                    if (note.corrected.isEmpty()) {
+                        TextButton(onClick = { RecordingService.correct(context, note.id) }) { Text("校对错别字") }
+                    } else {
+                        TextButton(onClick = { showCorrected = !showCorrected }) {
+                            Text(if (corrected) "看原文" else "看校对稿")
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { counting = true }) { Text("说话人数") }
+                        DropdownMenu(expanded = counting, onDismissRequest = { counting = false }) {
+                            (listOf(0) + (1..8)).forEach { count ->
+                                DropdownMenuItem(
+                                    text = { Text(if (count == 0) "自动判断" else "$count 人") },
+                                    onClick = {
+                                        counting = false
+                                        RecordingService.regroup(context, note.id, count)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
+                TextButton(onClick = { RecordingService.redo(context, note.id) }) { Text("重新转写") }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) { exportAudio(context, store.audio(note.id), note.id) }
+                            val message = if (saved) "录音已存到“下载/Typeoff”" else "导出失败"
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) { Text("导出录音") }
             }
-            items(note.turns) { turn ->
+        }
+
+        LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(note.turns) { index, turn ->
                 Column {
                     Text(
                         "${note.nameOf(turn.speaker)}  ${DateUtils.formatElapsedTime(turn.startMs / 1000)}",
@@ -294,10 +336,12 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable(enabled = done && turn.speaker >= 0) { renaming = turn.speaker },
                     )
-                    Text(turn.text)
+                    Text(note.textOf(index, corrected), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            if (note.turns.isEmpty()) {
+            if (note.partial.isNotBlank()) {
+                item { Text(note.partial, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge) }
+            } else if (note.turns.isEmpty()) {
                 item { Text(if (done) "没有识别到内容" else "开始说话，文字会出现在这里", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -349,3 +393,14 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
         )
     }
 }
+
+/** 复制到系统下载目录，不需要存储权限。 */
+private fun exportAudio(context: Context, audio: File, id: String): Boolean = runCatching {
+    val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, "Typeoff-$id.wav")
+        put(MediaStore.Downloads.MIME_TYPE, "audio/wav")
+        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Typeoff")
+    }
+    val target = checkNotNull(context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+    checkNotNull(context.contentResolver.openOutputStream(target)).use { output -> audio.inputStream().use { it.copyTo(output) } }
+}.isSuccess

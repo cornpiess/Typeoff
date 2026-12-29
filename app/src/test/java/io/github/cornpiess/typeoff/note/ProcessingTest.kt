@@ -1,7 +1,10 @@
 package io.github.cornpiess.typeoff.note
 
+import io.github.cornpiess.typeoff.ai.Recognition
+import io.github.cornpiess.typeoff.ai.SpeakerSegment
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -9,35 +12,32 @@ import org.junit.rules.TemporaryFolder
 class ProcessingTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val loud = ShortArray(1600) { 2000 }
-    private val quiet = ShortArray(1600)
-
+    /** 不管怎么切，拼回去必须和原始录音一模一样。 */
     @Test
-    fun splitsAtPauses() {
-        val segmenter = Segmenter(pauseChunks = 3)
-        assertNull(segmenter.add(quiet))
-        assertNull(segmenter.add(loud))
-        assertNull(segmenter.add(quiet))
-        assertNull(segmenter.add(quiet))
-        val utterance = segmenter.add(quiet)!!
-        assertEquals(100L, utterance.startMs)
-        assertEquals(500L, utterance.endMs)
-        assertNull(segmenter.flush())
+    fun segmentsKeepEverySample() {
+        val segmenter = Segmenter(minChunks = 3, maxChunks = 8, pauseChunks = 2)
+        val input = (0 until 50).map { i -> ShortArray(1600) { if (i % 11 < 7) (1000 + i).toShort() else (i % 3).toShort() } }
+        val pieces = input.mapNotNull { segmenter.add(it) } + listOfNotNull(segmenter.flush())
+        val joined = pieces.flatMap { it.samples.toList() }.toShortArray()
+        assertArrayEquals(input.flatMap { it.toList() }.toShortArray(), joined)
+        pieces.zipWithNext().forEach { (a, b) -> assertEquals(a.endMs, b.startMs) }
     }
 
     @Test
-    fun clustersSimilarVoices() {
-        val clusters = SpeakerClusters()
-        assertEquals(0, clusters.assign(floatArrayOf(1f, 0f)))
-        assertEquals(1, clusters.assign(floatArrayOf(0f, 1f)))
-        assertEquals(0, clusters.assign(floatArrayOf(0.9f, 0.2f)))
+    fun cutsContinuousSpeechAtMaximumLength() {
+        val segmenter = Segmenter(minChunks = 3, maxChunks = 8)
+        val loud = ShortArray(1600) { 2000 }
+        repeat(7) { segmenter.add(loud) }
+        assertNotNull(segmenter.add(loud))
     }
 
     @Test
-    fun mergesAndChunks() {
-        val turns = mergeTurns(listOf(Turn(0, 0, 1000, "早"), Turn(0, 1500, 2000, "上好"), Turn(1, 2100, 3000, "好")))
-        assertEquals(listOf("早上好", "好"), turns.map { it.text })
-        assertEquals(listOf("甲乙丙\n丁", "戊己庚"), chunkText("甲乙丙\n丁\n戊己庚", limit = 5))
+    fun splitsIntoClausesAndAssignsSpeakers() {
+        val recognition = Recognition(listOf("早", "上", "好", "。", "你", "好", "。"), listOf(0.1f, 0.3f, 0.5f, 0.6f, 2.0f, 2.2f, 2.4f))
+        val found = clauses(recognition, startMs = 1000, endMs = 4000)
+        assertEquals(listOf("早上好。", "你好。"), found.map { it.text })
+        val turns = attribute(found, listOf(SpeakerSegment(1000, 2000, 0), SpeakerSegment(2900, 3600, 1)))
+        assertEquals(listOf(0 to "早上好。", 1 to "你好。"), turns.map { it.speaker to it.text })
     }
 
     @Test
@@ -45,10 +45,11 @@ class ProcessingTest {
         val store = NoteStore(folder.root)
         val note = Note(
             "1", createdAt = 5, turns = listOf(Turn(1, 0, 10, "你好")), names = mapOf(1 to "小王"),
-            status = NoteStatus.DONE, sections = listOf("要点"),
+            status = NoteStatus.DONE, clauses = listOf(Clause(0, 10, "你好")), corrected = listOf("你好。"), partial = "",
         )
         store.save(note)
         assertEquals(note, store.load("1"))
         assertEquals("小王：你好", store.list().single().transcript())
+        assertEquals("小王：你好。", store.list().single().transcript(useCorrected = true))
     }
 }
