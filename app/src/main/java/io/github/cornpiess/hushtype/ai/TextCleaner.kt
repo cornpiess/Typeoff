@@ -6,6 +6,9 @@ object TextCleaner {
     private val saying = Regex("(?<!也)就是说[，,、]?")
     private val repeatedWords = Regex("(这个|那个|然后|就是|所以|但是|因为|我们|你们|他们)([，,、]?\\1)+")
     private val repeatedPronoun = Regex("([我你他她])([，,、]?\\1)+(?!们)")
+    // 只删后面带停顿的口头禅，“那个报告”这类指代要保留
+    private val verbalPause = Regex("(?<=^|[，,。！？])(那个|就是|其实我是想说|怎么说呢)[，,]")
+    private val particle = Regex("(?<=觉得)吧(?=[，,])|哈(?=[，,。])")
     private val leading = Regex("^[，,、。…\\s]+")
     private val doubledComma = Regex("[，,、]{2,}")
     private val commaAfterStop = Regex("([。！？])[，,、]+")
@@ -13,6 +16,8 @@ object TextCleaner {
     fun clean(text: String): String = text
         .replace(hesitations, "")
         .replace(saying, "")
+        .replace(verbalPause, "")
+        .replace(particle, "")
         .replace(repeatedWords, "$1")
         .replace(repeatedPronoun, "$1")
         .replace(doubledComma, "，")

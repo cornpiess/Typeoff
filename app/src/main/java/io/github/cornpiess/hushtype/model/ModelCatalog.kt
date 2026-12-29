@@ -17,6 +17,17 @@ object ModelCatalog {
         "https://hf-mirror.com/$repo/resolve/$revision/$name",
     )
 
+    private const val ENHANCED_REPO = "litert-community/Qwen3.5-2B"
+    private const val ENHANCED_REVISION = "fd68c5270d9757025b047568ccd08acfbb9b9b29"
+    const val ENHANCED_NAME = "polish-enhanced.litertlm"
+
+    /** 可选下载：去口头禅、纠同音字明显更好，需要更多内存。 */
+    val enhanced = ModelFile(
+        ENHANCED_NAME, 2_043_740_160,
+        "b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b",
+        urls(ENHANCED_REPO, ENHANCED_REPO, ENHANCED_REVISION, "Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm"),
+    )
+
     val asr = listOf(
         ModelFile(
             "asr/model.int8.onnx", 239_233_841,

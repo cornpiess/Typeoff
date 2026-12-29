@@ -39,6 +39,7 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 - 识别：SenseVoice-Small int8。整理：Qwen3.5-0.8B mixed48。清单和校验值在 `model/ModelCatalog.kt`。
 - 整理提示词和示例在 `ai/LiteRtPolishEngine.kt`。这个小模型会回答问题、执行指令、吞内容，
   `ai/PolishGuard.kt` 是兜底。改提示词或换模型前，用同一批句子回归（含问句、指令句、长句、改口）。
+- 可选增强整理模型 Qwen3.5-2B（约 2GB），用 `THOROUGH` 提示词和较宽的校验；电脑实测明显好于 0.8B。
 - 整理模型优先 GPU，失败退回 CPU（`LiteRtPolishEngine` 的标记文件机制）。GPU 速度未在所有者手机上验证。
 - 电脑端实测（仅 CPU）：Qwen3.5 加示例明显好于 Qwen3-0.6B，后者出现过编造。
 

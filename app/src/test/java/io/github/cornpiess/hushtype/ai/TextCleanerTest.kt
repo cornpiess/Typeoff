@@ -13,6 +13,14 @@ class TextCleanerTest {
     }
 
     @Test
+    fun dropsVerbalPausesButKeepsReferences() {
+        assertEquals(
+            "我看了那个报告，我觉得，可以。",
+            TextCleaner.clean("那个，我看了那个报告，我觉得吧，就是，可以。"),
+        )
+    }
+
+    @Test
     fun keepsMeaningfulWords() {
         val text = "妈妈说谢谢你，也就是说那个报告看看就行。"
         assertEquals(text, TextCleaner.clean(text))

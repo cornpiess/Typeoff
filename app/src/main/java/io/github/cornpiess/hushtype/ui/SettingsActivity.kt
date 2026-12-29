@@ -186,7 +186,7 @@ private fun SettingsScreen() {
             Text("关于", style = MaterialTheme.typography.titleMedium)
             Text(
                 "联网只用于下载模型。语音识别：SenseVoice（FunASR 模型协议）；" +
-                    "文字整理：Qwen3.5-0.8B（Apache-2.0）。",
+                    "文字整理：Qwen3.5（Apache-2.0）。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val uri = LocalUriHandler.current
@@ -233,6 +233,7 @@ private fun ModelSettings(context: Context, custom: Boolean, revision: Int, chan
     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
         Text(if (importing) "正在导入…" else "导入其他整理模型（.litertlm）")
     }
+    EnhancedModel(context, changed)
     if (custom) {
         OutlinedButton(onClick = { ModelStore.customPolish(context).delete(); changed() }) {
             Text("移除导入的模型，恢复默认")
@@ -245,6 +246,35 @@ private fun ModelSettings(context: Context, custom: Boolean, revision: Int, chan
             changed()
         },
     ) { Text("删除所有模型") }
+}
+
+@Composable
+private fun EnhancedModel(context: Context, changed: () -> Unit) {
+    val download by DownloadCenter.state.collectAsStateWithLifecycle()
+    val file = ModelStore.file(context, ModelCatalog.enhanced)
+    when {
+        ModelStore.isReady(context, ModelCatalog.enhanced) -> {
+            Text("正在使用增强整理模型（Qwen3.5-2B）")
+            OutlinedButton(onClick = { file.delete(); changed() }) { Text("删除增强模型，换回默认") }
+        }
+        download.running -> {
+            LinearProgressIndicator(
+                progress = { download.done.toFloat() / download.total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("${download.done / 1_000_000} / ${download.total / 1_000_000} MB，请保持应用打开")
+        }
+        else -> {
+            download.error?.let { Text("下载失败：$it", color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(
+                onClick = { DownloadCenter.start(listOf(ModelCatalog.enhanced), ModelStore.root(context)) },
+            ) { Text("下载增强整理模型（约 2GB）") }
+            Text(
+                "去口头禅、纠错别字明显更好。建议 12GB 内存以上的手机。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private fun importModel(context: Context, uri: Uri): String {

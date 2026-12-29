@@ -16,9 +16,12 @@ object ModelStore {
 
     fun customPolish(context: Context) = File(root(context), "polish-custom.litertlm")
 
-    /** 用户导入的模型优先，否则用默认模型（可能还不存在）。 */
-    fun activePolish(context: Context) =
-        customPolish(context).takeIf { it.exists() } ?: file(context, ModelCatalog.polish)
+    /** 依次选用户导入的、增强的、默认的整理模型（默认模型可能还不存在）。 */
+    fun activePolish(context: Context) = when {
+        customPolish(context).exists() -> customPolish(context)
+        isReady(context, ModelCatalog.enhanced) -> file(context, ModelCatalog.enhanced)
+        else -> file(context, ModelCatalog.polish)
+    }
 
     /** 先写临时文件再改名，避免中断后留下半个模型。耗时操作，不要在主线程调用。 */
     fun importPolishModel(context: Context, source: Uri) {

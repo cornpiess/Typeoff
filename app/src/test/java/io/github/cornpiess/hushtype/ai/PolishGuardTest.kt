@@ -38,6 +38,14 @@ class PolishGuardTest {
     }
 
     @Test
+    fun thoroughModeAllowsRewritingButNotAnswering() {
+        val raw = "那个，我刚刚看了一下你发的文件，然后我觉得吧，整体上是没什么问题的，就是有几个地方可能需要再改一改。"
+        val output = "我刚刚看了一下你发的文件，整体没什么问题，有几个地方可能需要再改一改。"
+        assertEquals(output, PolishGuard.accept(raw, output, thorough = true))
+        assertEquals("一加一等于几？", PolishGuard.accept("一加一等于几？", "一加一等于二。", thorough = true))
+    }
+
+    @Test
     fun skipsVeryShortText() {
         assertFalse(PolishGuard.shouldPolish("好的。"))
     }
