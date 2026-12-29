@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "offline-voice-ime"
+rootProject.name = "HushType"
 include(":app")

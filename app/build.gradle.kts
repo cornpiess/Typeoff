@@ -4,14 +4,14 @@ plugins {
 }
 
 android {
-    namespace = "io.github.voiceime"
+    namespace = "io.github.cornpiess.hushtype"
     // Android 17 的最新小版本；当前 Compose 要求至少 37.1
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "io.github.voiceime"
+        applicationId = "io.github.cornpiess.hushtype"
         minSdk = 36
         targetSdk = 37
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1

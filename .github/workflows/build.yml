@@ -62,6 +62,10 @@ jobs:
   device-test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['36', '37.0'] # 最低版本和 Android 17
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -82,9 +86,9 @@ jobs:
           gradle assembleRelease -PemulatorAbi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Android 17 且使用 16KB 内存页
-          api-level: 37.0
-          target: google_apis_ps16k
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          emulator-boot-timeout: 900
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
@@ -93,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: screenshots
+          name: screenshots-api${{ matrix.api }}
           path: screenshots
 
   # 主分支编译和检查通过后，把最新测试版发布到 Releases（滚动覆盖）
@@ -114,9 +118,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv app-release.apk lite-keyboard.apk
+          mv app-release.apk HushType.apk
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly lite-keyboard.apk \
+          gh release create nightly HushType.apk \
             --target "$GITHUB_SHA" --prerelease \
             --title "最新测试版" \
             --notes "提交 $GITHUB_SHA 的测试包，仅 arm64。首次打开按引导下载模型。"

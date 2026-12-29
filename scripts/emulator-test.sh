@@ -3,8 +3,8 @@
 set -euo pipefail
 out=screenshots
 mkdir -p $out
-pkg=io.github.voiceime
-ime=$pkg/.ime.VoiceImeService
+pkg=io.github.cornpiess.hushtype
+ime=$pkg/$pkg.ime.VoiceImeService
 
 adb logcat -G 16M
 adb logcat -c
@@ -36,7 +36,7 @@ shot() { adb exec-out screencap -p > "$out/$1.png"; }
 
 adb install app/build/outputs/apk/release/app-release.apk
 adb logcat -c
-adb shell am start -W -n $pkg/.ui.SettingsActivity
+adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
 sleep 5
 shot 1-onboarding
 
@@ -59,7 +59,7 @@ test -n "$(locate '下载模型  ✓')"
 
 adb shell ime enable $ime
 adb shell ime set $ime
-adb shell am start -W -n $pkg/.ui.SettingsActivity
+adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
 sleep 4
 # 确认当前输入法确实是本应用，否则后面的截图测的是系统键盘
 adb shell settings get secure default_input_method | grep -F $pkg

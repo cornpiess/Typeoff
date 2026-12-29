@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="io.github.voiceime.ui.SettingsActivity"
+    android:settingsActivity="io.github.cornpiess.hushtype.ui.SettingsActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <!-- 声明为语音子类型，其他键盘的话筒按钮可以切换过来 -->
     <subtype
