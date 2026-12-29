@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "HushType"
+rootProject.name = "Typeoff"
 include(":app")

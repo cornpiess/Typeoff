@@ -118,9 +118,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv app-release.apk HushType.apk
+          mv app-release.apk Typeoff.apk
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly HushType.apk \
+          gh release create nightly Typeoff.apk \
             --target "$GITHUB_SHA" --prerelease \
             --title "最新测试版" \
             --notes "提交 $GITHUB_SHA 的测试包，仅 arm64。首次打开按引导下载模型。"

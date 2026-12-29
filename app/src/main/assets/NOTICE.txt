@@ -1,0 +1,3 @@
+en_words.dat is derived from AOSP LatinIME dictionaries/en_US_wordlist.combined.gz
+Copyright The Android Open Source Project, licensed under the Apache License 2.0.
+https://android.googlesource.com/platform/packages/inputmethods/LatinIME

@@ -3,7 +3,7 @@
 set -euo pipefail
 out=screenshots
 mkdir -p $out
-pkg=io.github.cornpiess.hushtype
+pkg=io.github.cornpiess.typeoff
 ime=$pkg/.ime.VoiceImeService
 
 adb logcat -G 16M
@@ -39,7 +39,7 @@ diagnose() {
   adb shell dumpsys input_method | grep -E 'mInputShown|mCurMethodId|mImeWindowVis' || true
   adb shell am get-config | head -1
   adb shell settings get secure show_ime_with_hard_keyboard
-  adb logcat -d -s HushTypeIme | tail -4
+  adb logcat -d -s TypeoffIme | tail -4
 }
 
 adb install app/build/outputs/apk/release/app-release.apk
@@ -92,7 +92,7 @@ shot 4-keyboard-light
 keyboard_shown
 
 # uiautomator 看不到键盘窗口，按布局推算按钮位置（pixel_6：1080x2400，420dpi）
-talk="540 1870"
+talk="540 1996"
 adb shell input swipe $talk $talk 4000 &
 sleep 2
 shot 5-recording
@@ -102,6 +102,22 @@ shot 6-after-release
 adb shell settings get secure default_input_method | grep -F $pkg
 # 模拟器麦克风是静音的：占位提示还在，说明没有凭空写出文字
 test -n "$(locate '点这里弹出键盘')"
+
+# 切到英文键盘，打几个字母。坐标按布局推算（pixel_6：1080x2400）
+adb shell input tap 242 2190
+sleep 3
+shot 6b-english
+# helo + space should be auto-corrected
+# pixel_6 1080x2400: row1 y=1767, row2 y=1909, bottom y=2193
+adb shell input tap 645 1909
+adb shell input tap 275 1767
+adb shell input tap 959 1909
+adb shell input tap 911 1767
+adb shell input tap 586 2193
+sleep 3
+shot 6c-typed
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+adb exec-out cat /sdcard/ui.xml | grep -iq 'text="hello '
 
 adb shell cmd uimode night yes
 sleep 6
