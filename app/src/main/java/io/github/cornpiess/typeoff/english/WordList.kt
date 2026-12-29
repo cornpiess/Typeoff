@@ -49,11 +49,15 @@ class WordList(entries: Sequence<Pair<String, Int>>) {
         for (i in 0..word.length) {
             val head = word.substring(0, i)
             val tail = word.substring(i)
-            for (c in LETTERS) consider(head + c + tail, if (c == '\'') 60 else 10)
+            // 漏打叠字母（helo）是最常见的错误之一，优先于邻键误触
+            for (c in LETTERS) {
+                val doubled = c == head.lastOrNull() || c == tail.firstOrNull()
+                consider(head + c + tail, if (c == '\'') 60 else if (doubled) 50 else 10)
+            }
             if (tail.isEmpty()) continue
             val rest = tail.substring(1)
-            consider(head + rest, 10)
-            for (c in LETTERS) if (c != tail[0]) consider(head + c + rest, if (adjacent(tail[0], c)) 30 else 0)
+            consider(head + rest, if (tail[0] == head.lastOrNull() || tail[0] == rest.firstOrNull()) 50 else 10)
+            for (c in LETTERS) if (c != tail[0]) consider(head + c + rest, if (adjacent(tail[0], c)) 15 else 0)
             if (rest.isNotEmpty()) consider(head + rest[0] + tail[0] + rest.substring(1), 40)
         }
         return best?.let { matchCase(typed, it.word) }

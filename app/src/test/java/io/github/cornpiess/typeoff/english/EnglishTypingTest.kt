@@ -6,7 +6,7 @@ import org.junit.Test
 
 class EnglishTypingTest {
     private val words = WordList(
-        sequenceOf("the" to 222, "there" to 180, "them" to 170, "hello" to 120, "don't" to 160, "London" to 110),
+        sequenceOf("the" to 222, "there" to 180, "them" to 170, "hello" to 120, "help" to 149, "don't" to 160, "London" to 110),
     )
 
     private class FakeEditor : TypingEditor {
