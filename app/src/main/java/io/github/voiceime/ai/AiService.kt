@@ -10,17 +10,27 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
-import io.github.voiceime.audio.Recorder
+import io.github.voiceime.audio.SAMPLE_RATE
 import io.github.voiceime.model.ModelStore
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 运行在 :ai 进程。模型按需加载，闲置或内存紧张时释放。 */
 class AiService : Service() {
-    private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    // 整理时会挂起，用锁保证不会在推理中途释放模型
+    private val engines = Mutex()
     private val asr: AsrEngine = PlaceholderAsrEngine()
     private val polish: PolishEngine by lazy { LiteRtPolishEngine(ModelStore.polishModel(this), cacheDir) }
 
+    private val main = Handler(Looper.getMainLooper())
     private val chunks = mutableListOf<ShortArray>()
     private var session = 0
 
@@ -36,8 +46,8 @@ class AiService : Service() {
                 main.removeCallbacks(unload)
                 session = id
                 chunks.clear()
-                // 边说边加载，缩短松手后的等待；失败会在处理时再次尝试并上报
-                worker.execute {
+                // 边说边加载；失败会在处理时再次尝试
+                launchLocked {
                     runCatching { asr.load() }
                     runCatching { polish.load() }
                 }
@@ -55,16 +65,20 @@ class AiService : Service() {
                 chunks.forEach { it.copyInto(samples, offset); offset += it.size }
                 chunks.clear()
                 val reply = msg.replyTo ?: return
-                worker.execute { process(id, samples, reply) }
+                launchLocked { process(id, samples, reply) }
                 scheduleUnload()
             }
         }
     }
 
-    private fun process(id: Int, samples: ShortArray, reply: Messenger) {
+    private fun launchLocked(block: suspend () -> Unit) {
+        scope.launch { engines.withLock { block() } }
+    }
+
+    private suspend fun process(id: Int, samples: ShortArray, reply: Messenger) {
         val raw = try {
             asr.load()
-            asr.transcribe(samples, Recorder.SAMPLE_RATE)
+            asr.transcribe(samples, SAMPLE_RATE)
         } catch (e: Exception) {
             Log.e(TAG, "ASR failed", e)
             send(reply, Protocol.ERROR, id, "识别失败")
@@ -96,11 +110,9 @@ class AiService : Service() {
         main.postDelayed(unload, IDLE_MS)
     }
 
-    private fun releaseModels() {
-        worker.execute {
-            asr.release()
-            polish.release()
-        }
+    private fun releaseModels() = launchLocked {
+        asr.release()
+        polish.release()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -111,7 +123,6 @@ class AiService : Service() {
     override fun onDestroy() {
         main.removeCallbacks(unload)
         releaseModels()
-        worker.shutdown()
         super.onDestroy()
     }
 

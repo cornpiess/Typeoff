@@ -5,7 +5,6 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
-import kotlinx.coroutines.runBlocking
 import java.io.File
 
 /** 没有模型文件时原样返回识别结果。 */
@@ -36,14 +35,12 @@ class LiteRtPolishEngine(private val model: File, private val cacheDir: File) : 
         loadedStamp = model.lastModified()
     }
 
-    override fun polish(raw: String): String {
+    override suspend fun polish(raw: String): String {
         val current = engine ?: return raw
         val output = StringBuilder()
         // 每次新建会话，避免上一段话影响下一段
         current.createConversation(ConversationConfig(systemInstruction = Contents.of(SYSTEM_PROMPT)))
-            .use { conversation ->
-                runBlocking { conversation.sendMessageAsync(raw).collect { output.append(it) } }
-            }
+            .use { conversation -> conversation.sendMessageAsync(raw).collect { output.append(it) } }
         return PolishGuard.accept(raw, output.toString())
     }
 
