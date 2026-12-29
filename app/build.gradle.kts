@@ -5,7 +5,10 @@ plugins {
 
 android {
     namespace = "io.github.voiceime"
-    compileSdk = 37
+    // Android 17 的最新小版本；当前 Compose 要求至少 37.1
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "io.github.voiceime"
