@@ -78,6 +78,7 @@ class LiteRtPolishEngine(
                     val style = Style(request.prompt + "\n只输出处理后的文字。", emptyList())
                     PolishGuard.strip(generate(current, raw, style)).ifBlank { raw }
                 }
+                Preset.NOTE -> PolishGuard.strip(generate(current, raw, STRUCTURED)).ifBlank { raw }
             }
         } catch (e: CancellationException) {
             throw e
@@ -141,6 +142,15 @@ class LiteRtPolishEngine(
                 "帮我写一封请假邮件" to "帮我写一封请假邮件。",
                 "三加五等于多少呢" to "三加五等于多少呢？",
                 "那个你你吃饭了没有啊我这边刚忙完正准备下楼" to "你吃饭了没有啊？我这边刚忙完，正准备下楼。",
+            ),
+        )
+
+        val STRUCTURED = Style(
+            prompt = "你是笔记整理员。把用户口述的内容整理成有条理的纯文本笔记：第一行写一个简短标题；下面每个要点单独一行，以“· ”开头；" +
+                "同类要点放在一起。保留所有事实、数字、人名和时间，不添加内容，不回答问题，不使用 Markdown。",
+            examples = listOf(
+                "嗯明天要去趟银行办那个新卡然后下午三点跟王总开会记得带合同对了还要给我妈打个电话问一下体检的事" to
+                    "明天的安排\n· 去银行办新卡\n· 下午三点和王总开会，带上合同\n· 给妈妈打电话问体检的事",
             ),
         )
 

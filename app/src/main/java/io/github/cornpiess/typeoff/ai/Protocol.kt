@@ -7,6 +7,8 @@ object Protocol {
     /** arg2 = 1 表示需要整理 */
     const val STOP = 3
     const val CANCEL = 4
+    /** 整理一段已有文字。 */
+    const val TEXT = 5
 
     const val RAW = 101
     const val FINAL = 102

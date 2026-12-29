@@ -204,7 +204,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     /** 在键盘上轮换整理方式；没写自定义提示词时跳过它。 */
     private fun nextStyle() {
         val prefs = Prefs(this)
-        val choices = Preset.entries.filter { it != Preset.CUSTOM || prefs.customPrompt.isNotBlank() }
+        val choices = Preset.keyboard.filter { it != Preset.CUSTOM || prefs.customPrompt.isNotBlank() }
         prefs.preset = choices[(choices.indexOf(prefs.preset) + 1) % choices.size]
         updateStyleLabel()
     }

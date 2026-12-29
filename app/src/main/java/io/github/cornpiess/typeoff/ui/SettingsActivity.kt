@@ -295,7 +295,7 @@ private fun StyleSettings(prefs: Prefs) {
     }
     Column {
         Text("整理方式")
-        Preset.entries.forEach { option ->
+        Preset.keyboard.forEach { option ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -314,6 +314,7 @@ private fun StyleSettings(prefs: Prefs) {
                             Preset.LIGHT -> "补标点、去语气词、按改口保留最后说法，基本不改你的话。"
                             Preset.MEDIUM -> "改写得更通顺简洁，偶尔会改错；配合增强模型效果更好。"
                             Preset.CUSTOM -> "按你写的提示词处理。"
+                            Preset.NOTE -> ""
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

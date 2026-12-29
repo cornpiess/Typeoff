@@ -142,6 +142,16 @@ shot 10-note
 adb shell input keyevent BACK
 sleep 2
 shot 11-grid
+adb shell input tap $(locate 'text="写笔记"')
+sleep 3
+adb shell input text "memo_from_test"
+sleep 2
+shot 12-memo
+adb shell input keyevent BACK
+sleep 1
+adb shell input keyevent BACK
+sleep 3
+shot 13-home
 
 adb logcat -d > $out/logcat.txt
 # 模拟器里的系统应用也会报原生库错误，只看本应用的

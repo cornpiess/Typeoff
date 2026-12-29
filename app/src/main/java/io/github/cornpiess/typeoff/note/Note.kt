@@ -11,6 +11,9 @@ data class Clause(val startMs: Long, val endMs: Long, val text: String)
 
 enum class NoteStatus { RECORDING, PROCESSING, DONE }
 
+/** RECORDING 是录音转写；MEMO 是自己写或口述的笔记。 */
+enum class NoteKind { RECORDING, MEMO }
+
 data class Note(
     val id: String,
     val createdAt: Long,
@@ -25,12 +28,22 @@ data class Note(
     /** 正在说、还没定稿的文字。 */
     val partial: String = "",
     val progress: String = "",
+    val kind: NoteKind = NoteKind.RECORDING,
+    /** 自己笔记的正文。 */
+    val body: String = "",
+    /** 口述笔记整理前的原话。 */
+    val original: String = "",
 ) {
     val speakers: List<Int> get() = turns.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
 
     fun nameOf(speaker: Int) = names[speaker] ?: if (speaker < 0) "说话人" else "说话人 ${'A' + speaker % 26}"
 
-    val title: String get() = turns.firstOrNull()?.text?.take(24) ?: "新录音"
+    val title: String
+        get() = if (kind == NoteKind.MEMO) {
+            body.lineSequence().firstOrNull { it.isNotBlank() }?.take(24) ?: "空白笔记"
+        } else {
+            turns.firstOrNull()?.text?.take(24) ?: "新录音"
+        }
 
     fun textOf(index: Int, useCorrected: Boolean) =
         (if (useCorrected) corrected.getOrNull(index) else null) ?: turns[index].text
@@ -58,6 +71,9 @@ data class Note(
         .put("corrected", JSONArray(corrected))
         .put("partial", partial)
         .put("progress", progress)
+        .put("kind", kind.name)
+        .put("body", body)
+        .put("original", original)
         .toString()
 
     companion object {
@@ -86,6 +102,9 @@ data class Note(
                 corrected = list("corrected") { array, i -> array.getString(i) },
                 partial = json.optString("partial"),
                 progress = json.optString("progress"),
+                kind = NoteKind.entries.firstOrNull { it.name == json.optString("kind") } ?: NoteKind.RECORDING,
+                body = json.optString("body"),
+                original = json.optString("original"),
             )
         }
     }

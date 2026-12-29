@@ -77,6 +77,9 @@ import io.github.cornpiess.typeoff.download.DownloadCenter
 import io.github.cornpiess.typeoff.model.ModelCatalog
 import io.github.cornpiess.typeoff.model.ModelStore
 import io.github.cornpiess.typeoff.note.Note
+import io.github.cornpiess.typeoff.note.NoteKind
+import io.github.cornpiess.typeoff.session.Phase
+import androidx.compose.material3.FilterChip
 import io.github.cornpiess.typeoff.note.NoteStatus
 import io.github.cornpiess.typeoff.note.NoteStore
 import io.github.cornpiess.typeoff.note.RecordingService
@@ -115,13 +118,15 @@ private fun NotesScreen() {
 
     val current = opened
     if (current == null) {
-        NoteList(context, notes, open = { opened = it })
+        NoteList(context, store, notes, open = { opened = it; revision++ })
     } else {
         BackHandler { opened = null }
         val note = notes.firstOrNull { it.id == current }
         if (note == null) {
             // 录音服务还没来得及写出第一份文件
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在启动…") }
+        } else if (note.kind == NoteKind.MEMO) {
+            MemoEditor(context, store, note, close = { opened = null; revision++ })
         } else {
             NoteDetail(context, store, note, close = { opened = null }, changed = { revision++ })
         }
@@ -129,7 +134,28 @@ private fun NotesScreen() {
 }
 
 @Composable
-private fun NoteList(context: Context, notes: List<Note>, open: (String) -> Unit) {
+private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open: (String) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf<NoteKind?>(null) }
+    val shown = notes.filter { filter == null || it.kind == filter }
+
+    fun createMemo(body: String, original: String) {
+        val now = System.currentTimeMillis()
+        store.save(
+            Note("$now", createdAt = now, status = NoteStatus.DONE, kind = NoteKind.MEMO, body = body, original = original),
+        )
+        open("$now")
+    }
+
+    // 在首页长按口述，结束后存成一条笔记
+    val dictation = rememberDictation()
+    val voice by dictation.controller.state.collectAsStateWithLifecycle()
+    LaunchedEffect(voice.phase) {
+        if (voice.phase == Phase.IDLE && dictation.text.isNotBlank()) {
+            val body = dictation.text
+            dictation.text = ""
+            createMemo(body, dictation.controller.lastRaw)
+        }
+    }
     val download by DownloadCenter.state.collectAsStateWithLifecycle()
     val asrReady = remember(download.running, notes.size) { ModelStore.isAsrReady(context) }
     val speakerReady = remember(download.running, notes.size) { ModelCatalog.speaker.all { ModelStore.isReady(context, it) } }
@@ -147,7 +173,13 @@ private fun NoteList(context: Context, notes: List<Note>, open: (String) -> Unit
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             Row(Modifier.padding(start = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Typeoff", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = ::openSettings) { Text("输入法与设置") }
+                TextButton(onClick = { createMemo("", "") }) { Text("写笔记") }
+                TextButton(onClick = ::openSettings) { Text("设置") }
+            }
+            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(null to "全部", NoteKind.MEMO to "笔记", NoteKind.RECORDING to "录音").forEach { (kind, label) ->
+                    FilterChip(selected = filter == kind, onClick = { filter = kind }, label = { Text(label) })
+                }
             }
             if (!asrReady) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable(onClick = ::openSettings)) {
@@ -168,37 +200,50 @@ private fun NoteList(context: Context, notes: List<Note>, open: (String) -> Unit
                     }
                 }
             }
-            if (notes.isEmpty()) {
+            if (shown.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("点下面的按钮开始录音", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("点按按钮录会议，长按记一条笔记", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 140.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalItemSpacing = 10.dp,
                 ) {
-                    items(notes, key = { it.id }) { note -> NoteCard(context, note) { open(note.id) } }
+                    items(shown, key = { it.id }) { note -> NoteCard(context, note) { open(note.id) } }
                 }
             }
         }
-        LargeFloatingActionButton(
-            onClick = {
-                if (!asrReady) {
-                    openSettings()
-                } else if (recording) {
-                    open(notes.first { it.status == NoteStatus.RECORDING }.id)
-                } else {
-                    permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-                }
-            },
-            shape = CircleShape,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_voice), contentDescription = "开始录音", Modifier.size(36.dp))
+            if (voice.phase != Phase.IDLE) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(voice.message, style = MaterialTheme.typography.labelMedium)
+                        Text(dictation.text.ifBlank { "正在听…" }, maxLines = 8)
+                    }
+                }
+            }
+            HoldButton(
+                dictation,
+                Modifier.size(96.dp),
+                onTap = {
+                    if (!asrReady) {
+                        openSettings()
+                    } else if (recording) {
+                        open(notes.first { it.status == NoteStatus.RECORDING }.id)
+                    } else {
+                        permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                    }
+                },
+            ) {
+                Icon(painterResource(R.drawable.ic_voice), contentDescription = "点按录会议，长按记笔记", Modifier.size(36.dp))
+            }
+            Text("点按录会议 · 长按记笔记", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -208,7 +253,7 @@ private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = open)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val excerpt = note.transcript()
+            val excerpt = if (note.kind == NoteKind.MEMO) note.body.substringAfter('\n', "") else note.transcript()
             if (excerpt.isNotBlank()) {
                 Text(
                     excerpt,
@@ -224,7 +269,12 @@ private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
                 NoteStatus.DONE -> DateFormat.getMediumDateFormat(context).format(note.createdAt)
             }
             val people = note.speakers.size.takeIf { it > 1 }?.let { " · $it 人" }.orEmpty()
-            Text("$state · ${DateUtils.formatElapsedTime(note.durationMs / 1000)}$people", style = MaterialTheme.typography.labelSmall)
+            val footer = if (note.kind == NoteKind.MEMO) {
+                "笔记 · $state"
+            } else {
+                "录音 · $state · ${DateUtils.formatElapsedTime(note.durationMs / 1000)}$people"
+            }
+            Text(footer, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

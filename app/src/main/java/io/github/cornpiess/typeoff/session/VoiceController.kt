@@ -47,7 +47,12 @@ class VoiceController(
     private val recorder: Recorder,
     private val editor: TextEditor,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val timeoutMs: Long = 20_000L,
 ) {
+    /** 最近一次上屏内容整理前的原话。 */
+    var lastRaw = ""
+        private set
+
     private val mutableState = MutableStateFlow(VoiceUiState())
     val state: StateFlow<VoiceUiState> = mutableState.asStateFlow()
 
@@ -188,7 +193,7 @@ class VoiceController(
 
     private fun startTimeout() {
         timeout = scope.launch {
-            delay(TIMEOUT_MS)
+            delay(timeoutMs)
             take?.let {
                 timeout = null
                 finish(it, it.raw ?: it.partial, "处理超时")
@@ -212,6 +217,7 @@ class VoiceController(
         } else {
             editor.commit(text)
             val raw = current.raw ?: text
+            lastRaw = raw
             if (text != raw) {
                 polished = text to raw
                 publishUndo()
@@ -235,6 +241,5 @@ class VoiceController(
 
     private companion object {
         const val MIN_PRESS_MS = 300L
-        const val TIMEOUT_MS = 20_000L
     }
 }

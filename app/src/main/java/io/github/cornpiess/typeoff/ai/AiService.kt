@@ -67,6 +67,19 @@ class AiService : Service() {
                 chunks.clear()
                 scheduleUnload()
             }
+            Protocol.TEXT -> {
+                val reply = msg.replyTo ?: return
+                val text = msg.data.getString(Protocol.KEY_TEXT).orEmpty()
+                val request = PolishRequest(Preset.valueOf(msg.data.getString(Protocol.KEY_PRESET) ?: Preset.NOTE.name))
+                main.removeCallbacks(unload)
+                scope.launch { send(reply, Protocol.FINAL, id, TextCleaner.plain(runModel(text, request))) }
+                scheduleUnload()
+            }
+            Protocol.CANCEL -> if (id == session) {
+                session = 0
+                chunks.clear()
+                scheduleUnload()
+            }
             Protocol.STOP -> if (id == session) {
                 val samples = snapshot()
                 chunks.clear()
@@ -128,7 +141,7 @@ class AiService : Service() {
         send(reply, Protocol.RAW, id, raw)
         var result = raw
         if (request != null && raw.isNotEmpty()) {
-            result = if (request.preset == Preset.CUSTOM) {
+            result = if (request.preset == Preset.CUSTOM || request.preset == Preset.NOTE) {
                 // 自定义提示词完全按用户的意思来，不做规则清理
                 TextCleaner.plain(runModel(raw, request))
             } else {

@@ -73,6 +73,15 @@ class RemoteAiClient(private val context: Context) : AiClient {
 
     override fun cancel(id: Int) = send(Protocol.CANCEL, id)
 
+    /** 整理已有文字，结果以 [AiEvent.Final] 返回。 */
+    fun polishText(id: Int, text: String, request: PolishRequest) = send(
+        Protocol.TEXT, id,
+        Bundle().apply {
+            putString(Protocol.KEY_TEXT, text)
+            putString(Protocol.KEY_PRESET, request.preset.name)
+        },
+    )
+
     private fun send(what: Int, id: Int, data: Bundle? = null, polish: Boolean = false) {
         val msg = Message.obtain(null, what, id, if (polish) 1 else 0)
         if (data != null) msg.data = data

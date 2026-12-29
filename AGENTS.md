@@ -60,6 +60,8 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 - 停止后只用整段分析（pyannote + CAM++）给已有小句分配说话人，**不要重新识别**。超过 20 分钟跳过，单次最长 60 分钟。
 - 不自动摘要。用户点“校对错别字”才用整理模型，用户会把文字复制给更强的模型。
 - 电脑模拟实测（2026-12-29）：远场、混响、噪声是识别差的主因；降噪（GTCRN、DPDFNet）反而更差，Paraformer 不如 SenseVoice，FireRedASR2 慢 8 倍且无稳定优势。
+- 首页按钮：点按录会议，长按口述一条笔记。笔记分 `RECORDING` 和 `MEMO` 两类；`MEMO` 是可编辑的长文本。
+- 口述笔记默认用 `Preset.NOTE` 分标题和要点（纯文本）。0.8B 实测会漏内容或编造，原话必须能找回。
 - 参考过的同类开源项目：Summarised、Andrecord、MeetingMins（只参考做法，没有复制代码）。
 
 ## 待办（按优先级）

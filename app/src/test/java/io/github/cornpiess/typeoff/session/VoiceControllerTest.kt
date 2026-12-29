@@ -60,7 +60,7 @@ class VoiceControllerTest {
     }
 
     private fun TestScope.controller() =
-        VoiceController(backgroundScope, client, recorder, editor) { currentTime }
+        VoiceController(backgroundScope, client, recorder, editor, clock = { currentTime })
 
     private fun TestScope.speak(controller: VoiceController, millis: Long = 1000) {
         controller.press(polish = PolishRequest(Preset.LIGHT))
