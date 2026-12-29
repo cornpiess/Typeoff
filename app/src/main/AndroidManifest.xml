@@ -7,7 +7,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- 依赖库带入的权限，本应用不需要 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <!-- 录音笔记在后台继续录音需要前台服务和通知 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
 
     <application
@@ -23,7 +26,11 @@
         <activity
             android:name=".ui.SettingsActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.NotesActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -42,6 +49,12 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <service
+            android:name=".note.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:process=":ai" />
 
         <service
             android:name=".ai.AiService"

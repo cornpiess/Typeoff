@@ -127,7 +127,24 @@ shot 7-keyboard-dark
 keyboard_shown
 adb shell settings get secure default_input_method | grep -F $pkg
 
+# 录音笔记：首页、开始录音、停止
+adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n $pkg/$pkg.ui.NotesActivity
+sleep 4
+shot 8-notes
+adb shell input tap 540 2150
+sleep 8
+shot 9-recording
+stop=$(locate 'text="停止"')
+test -n "$stop"
+adb shell input tap $stop
+sleep 10
+shot 10-note
+adb shell input keyevent BACK
+sleep 2
+shot 11-grid
+
 adb logcat -d > $out/logcat.txt
-if grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|(ASR|Polish)( load)? failed' $out/logcat.txt; then
+if grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|(ASR|Polish|Recording|Diarization|Summary)( load)? failed' $out/logcat.txt; then
   echo "应用运行出错"; exit 1
 fi

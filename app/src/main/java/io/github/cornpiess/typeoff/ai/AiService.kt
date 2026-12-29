@@ -13,33 +13,15 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.cornpiess.typeoff.audio.SAMPLE_RATE
 import io.github.cornpiess.typeoff.audio.isSilent
-import io.github.cornpiess.typeoff.model.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /** 运行在 :ai 进程。模型按需加载，闲置或内存紧张时释放。 */
 class AiService : Service() {
-    // 识别和整理分开排队，加载大模型时不耽误边说边出字
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val asrDispatcher = Dispatchers.Default.limitedParallelism(1)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val llmDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val asrLock = Mutex()
-    private val llmLock = Mutex()
-
-    private val asr: AsrEngine by lazy { SenseVoiceEngine(File(ModelStore.root(this), "asr")) }
-    private val polish: PolishEngine by lazy {
-        LiteRtPolishEngine({ ModelStore.activePolish(this) }, cacheDir, filesDir)
-    }
+    private val hub by lazy { ModelHub.get(this) }
 
     // 以下字段只在主线程访问
     private val chunks = mutableListOf<ShortArray>()
@@ -65,9 +47,13 @@ class AiService : Service() {
                 recorded = 0
                 previewed = 0
                 // 边说边加载；失败会在处理时再次尝试
-                onAsr { runCatching { asr.load() }.onFailure { Log.e(TAG, "ASR load failed", it) } }
+                scope.launch {
+                    runCatching { hub.recognize {} }.onFailure { Log.e(TAG, "ASR load failed", it) }
+                }
                 if (msg.arg2 == 1) {
-                    onLlm { runCatching { polish.load() }.onFailure { Log.e(TAG, "Polish load failed", it) } }
+                    scope.launch {
+                        runCatching { hub.generate {} }.onFailure { Log.e(TAG, "Polish load failed", it) }
+                    }
                 }
             }
             Protocol.AUDIO -> if (id == session) {
@@ -114,12 +100,9 @@ class AiService : Service() {
         val samples = snapshot()
         if (isSilent(samples)) return
         previewing = true
-        onAsr {
+        scope.launch {
             val started = SystemClock.elapsedRealtime()
-            val text = runCatching {
-                asr.load()
-                asr.transcribe(samples, SAMPLE_RATE)
-            }.getOrNull()
+            val text = runCatching { hub.recognize { it.transcribe(samples, SAMPLE_RATE) } }.getOrNull()
             val elapsed = SystemClock.elapsedRealtime() - started
             main.post {
                 previewing = false
@@ -136,12 +119,7 @@ class AiService : Service() {
             return
         }
         val raw = try {
-            asrLock.withLock {
-                withContext(asrDispatcher) {
-                    asr.load()
-                    asr.transcribe(samples, SAMPLE_RATE)
-                }
-            }
+            hub.recognize { it.transcribe(samples, SAMPLE_RATE) }
         } catch (e: Exception) {
             Log.e(TAG, "ASR failed", e)
             send(reply, Protocol.ERROR, id, "识别失败")
@@ -164,23 +142,10 @@ class AiService : Service() {
 
     /** 出错时返回输入本身。 */
     private suspend fun runModel(text: String, request: PolishRequest): String = try {
-        llmLock.withLock {
-            withContext(llmDispatcher) {
-                polish.load()
-                polish.polish(text, request)
-            }
-        }
+        hub.generate { it.polish(text, request) }
     } catch (e: Exception) {
         Log.e(TAG, "Polish failed", e)
         text
-    }
-
-    private fun onAsr(block: () -> Unit) {
-        scope.launch { asrLock.withLock { withContext(asrDispatcher) { block() } } }
-    }
-
-    private fun onLlm(block: suspend () -> Unit) {
-        scope.launch { llmLock.withLock { withContext(llmDispatcher) { block() } } }
     }
 
     private fun send(reply: Messenger, what: Int, id: Int, text: String) {
@@ -199,8 +164,7 @@ class AiService : Service() {
     }
 
     private fun releaseModels() {
-        onAsr { asr.release() }
-        onLlm { polish.release() }
+        scope.launch { hub.release() }
     }
 
     override fun onTrimMemory(level: Int) {

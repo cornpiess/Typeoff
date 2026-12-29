@@ -130,7 +130,7 @@ private fun SettingsScreen() {
             }
 
             val modelsDone = status.asr && (!withPolish || status.polish)
-            Step("2. 下载模型", modelsDone, "建议使用 Wi‑Fi。语音识别约 240MB，文字整理约 490MB。") {
+            Step("2. 下载模型", modelsDone, "建议使用 Wi‑Fi。语音识别约 270MB，文字整理约 490MB。") {
                 if (download.running) {
                     LinearProgressIndicator(
                         progress = { download.done.toFloat() / download.total },
@@ -148,7 +148,7 @@ private fun SettingsScreen() {
                                 prefs.polishEnabled = true
                                 polishEnabled = true
                             }
-                            val models = ModelCatalog.asr + listOfNotNull(ModelCatalog.polish.takeIf { withPolish })
+                            val models = ModelCatalog.asr + ModelCatalog.speaker + listOfNotNull(ModelCatalog.polish.takeIf { withPolish })
                             DownloadCenter.start(models, ModelStore.root(context))
                         },
                     ) { Text("开始下载") }

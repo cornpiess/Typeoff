@@ -4,6 +4,7 @@ package io.github.cornpiess.typeoff.model
 data class ModelFile(val path: String, val size: Long, val sha256: String, val urls: List<String>)
 
 object ModelCatalog {
+    private const val EMBEDDING_NAME = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
     private const val ASR_REPO = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val ASR_REVISION = "2365baeacb507f821a0c8120fcee3d484dba7a07"
     private const val ASR_MODELSCOPE = "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue"
@@ -26,6 +27,26 @@ object ModelCatalog {
         ENHANCED_NAME, 2_043_740_160,
         "b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b",
         urls(ENHANCED_REPO, ENHANCED_REPO, ENHANCED_REVISION, "Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm"),
+    )
+
+    /** 录音笔记区分说话人用：pyannote 分段（MIT）和 3D-Speaker CAM++ 声纹（Apache-2.0）。 */
+    val speaker = listOf(
+        ModelFile(
+            "speaker/segmentation.int8.onnx", 1_540_506,
+            "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",
+            urls(
+                "pengzhendong/sherpa-onnx-pyannote-segmentation-3-0",
+                "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
+                "9403a6902bb58e3d5ae8c7e77c3422de279db2e0", "model.int8.onnx",
+            ),
+        ),
+        ModelFile(
+            "speaker/embedding.onnx", 28_281_165,
+            "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+            listOf("huggingface.co", "hf-mirror.com").map {
+                "https://$it/csukuangfj/speaker-embedding-models/resolve/main/$EMBEDDING_NAME"
+            } + "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$EMBEDDING_NAME",
+        ),
     )
 
     val asr = listOf(

@@ -15,7 +15,7 @@ android {
         minSdk = 36
         targetSdk = 37
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.2.0"
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只发布 64 位；x86_64 仅用于 CI 模拟器测试
         ndk {
@@ -77,6 +77,7 @@ dependencies {
     implementation(files("libs/sherpa-onnx.aar"))
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.json)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
