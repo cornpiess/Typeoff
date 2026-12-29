@@ -21,22 +21,22 @@ jobs:
         with:
           gradle-version: 9.9.4
       - name: Test and build
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleRelease --stacktrace
       - uses: actions/upload-artifact@v5
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
       - name: Check permissions
         run: |
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          "$aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee permissions.txt
+          "$aapt2" dump permissions app/build/outputs/apk/release/app-release.apk | tee permissions.txt
           unexpected=$(grep '^uses-permission' permissions.txt | grep -vE 'RECORD_AUDIO|INTERNET|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' || true)
           if [ -n "$unexpected" ]; then
             echo "Unexpected permissions:"; echo "$unexpected"; exit 1
           fi
       - name: Check 64-bit only and 16 KB page alignment
         run: |
-          unzip -q app/build/outputs/apk/debug/app-debug.apk 'lib/*' -d apk
+          unzip -q app/build/outputs/apk/release/app-release.apk 'lib/*' -d apk
           test "$(ls apk/lib)" = "arm64-v8a"
           failed=0
           for so in apk/lib/arm64-v8a/*.so; do
@@ -58,15 +58,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: app-debug
+          name: app-release
       - name: Publish pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv app-debug.apk lite-keyboard-debug.apk
+          mv app-release.apk lite-keyboard.apk
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly lite-keyboard-debug.apk \
+          gh release create nightly lite-keyboard.apk \
             --target "$GITHUB_SHA" --prerelease \
             --title "最新测试版" \
-            --notes "提交 $GITHUB_SHA 的调试包，仅 arm64。语音识别尚未接入。更新前需先卸载旧版（签名尚未固定）。"
+            --notes "提交 $GITHUB_SHA 的测试包，仅 arm64。语音识别尚未接入。更新前需先卸载旧版（签名尚未固定）。"

@@ -22,6 +22,19 @@ android {
 
     buildFeatures { compose = true }
 
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // TODO: 换成固定的发布签名
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // 压缩原生库以减小下载体积，代价是安装时需要解压、占用空间更大
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
