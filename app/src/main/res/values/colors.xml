@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浅色模式：白底黑色强调。只用黑白灰，不启用动态取色。 -->
+<resources>
+    <color name="primary">#000000</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="container">#E6E6E6</color>
+    <color name="on_container">#000000</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_container">#F2F2F2</color>
+    <color name="surface_variant">#E6E6E6</color>
+    <color name="on_surface">#1A1A1A</color>
+    <color name="on_surface_variant">#4D4D4D</color>
+    <color name="outline">#767676</color>
+</resources>
