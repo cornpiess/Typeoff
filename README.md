@@ -4,5 +4,5 @@
 
 - 联网权限只用于下载模型（下载功能尚未实现）。
 - Android 17 SDK，仅 arm64-v8a，支持 Android 9 及以上；Kotlin + Jetpack Compose。
-- APK：GitHub → Actions → Build APK → 最新一次成功运行 → Artifacts。
+- APK：[Releases](../../releases) 里的“最新测试版”。更新前需先卸载旧版。
 - 方案见 [产品与技术方案.md](产品与技术方案.md)，开发说明见 [AGENTS.md](AGENTS.md)。

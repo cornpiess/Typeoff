@@ -45,3 +45,28 @@ jobs:
             done
           done
           exit $failed
+
+  # 主分支编译和检查通过后，把最新测试版发布到 Releases（滚动覆盖）
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-nightly
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: app-debug
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-debug.apk lite-keyboard-debug.apk
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly lite-keyboard-debug.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "最新测试版" \
+            --notes "提交 $GITHUB_SHA 的调试包，仅 arm64。语音识别尚未接入。更新前需先卸载旧版（签名尚未固定）。"
