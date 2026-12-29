@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsetsController
@@ -91,6 +92,14 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     override fun onEvaluateFullscreenMode() = false
+
+    // 系统认为接了实体键盘时默认不弹出，记下原因便于排查
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        val show = super.onShowInputRequested(flags, configChange)
+        val config = resources.configuration
+        Log.i("HushTypeIme", "show=$show flags=$flags keyboard=${config.keyboard} hidden=${config.hardKeyboardHidden}")
+        return show
+    }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)

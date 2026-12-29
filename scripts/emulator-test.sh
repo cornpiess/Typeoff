@@ -33,6 +33,14 @@ find_on_page() {
   return 1
 }
 shot() { adb exec-out screencap -p > "$out/$1.png"; }
+keyboard_shown() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
+diagnose() {
+  echo "--- $1"
+  adb shell dumpsys input_method | grep -E 'mInputShown|mCurMethodId|mImeWindowVis' || true
+  adb shell am get-config | head -1
+  adb shell settings get secure show_ime_with_hard_keyboard
+  adb logcat -d -s HushTypeIme | tail -4
+}
 
 adb install app/build/outputs/apk/release/app-release.apk
 adb logcat -c
@@ -66,7 +74,20 @@ adb shell settings get secure default_input_method | grep -F $pkg
 shot 3-ready
 adb shell input tap $(find_on_page '点这里弹出键盘')
 sleep 6
+diagnose "默认设置" | tee $out/keyboard.txt
+if ! keyboard_shown; then
+  # 模拟器可能把电脑键盘当作实体键盘，按手机的情况打开屏幕键盘再试
+  adb shell settings put secure show_ime_with_hard_keyboard 1
+  adb shell input keyevent BACK
+  sleep 2
+  adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
+  sleep 2
+  adb shell input tap $(find_on_page 'class="android.widget.EditText"')
+  sleep 6
+  diagnose "打开 show_ime_with_hard_keyboard 后" | tee -a $out/keyboard.txt
+fi
 shot 4-keyboard-light
+keyboard_shown
 
 # uiautomator 看不到键盘窗口，按布局推算按钮位置（pixel_6：1080x2400，420dpi）
 talk="540 2006"
@@ -85,6 +106,7 @@ sleep 6
 adb shell input tap $(find_on_page 'class="android.widget.EditText"')
 sleep 5
 shot 7-keyboard-dark
+keyboard_shown
 adb shell settings get secure default_input_method | grep -F $pkg
 
 adb logcat -d > $out/logcat.txt
