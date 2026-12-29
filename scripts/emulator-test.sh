@@ -79,7 +79,7 @@ shot 6-after-release
 
 adb shell cmd uimode night yes
 sleep 6
-adb shell input tap $(find_on_page '点这里弹出键盘' || echo "500 500")
+adb shell input tap $(find_on_page 'class="android.widget.EditText"')
 sleep 5
 shot 7-keyboard-dark
 

@@ -31,18 +31,18 @@ class VoiceControllerTest {
     /** 光标固定在末尾的输入框。 */
     private class FakeEditor : TextEditor {
         var committed = ""
-        var partial = ""
-        val text get() = committed + partial
-        override fun setPartial(text: String) { partial = text }
-        override fun commit(text: String) { committed += text; partial = "" }
-        override fun discardPartial() { partial = "" }
-        override fun finishPartial() { committed += partial; partial = "" }
+        var composing = ""
+        val text get() = committed + composing
+        override fun setPartial(text: String) { composing = text }
+        override fun commit(text: String) { committed += text; composing = "" }
+        override fun discardPartial() { composing = "" }
+        override fun finishPartial() { committed += composing; composing = "" }
         override fun replaceBeforeCursor(old: String, new: String): Boolean {
             if (!committed.endsWith(old)) return false
             committed = committed.removeSuffix(old) + new
             return true
         }
-        override fun clearAll() = text.also { committed = ""; partial = "" }
+        override fun clearAll() = text.also { committed = ""; composing = "" }
     }
 
     private val client = FakeClient()

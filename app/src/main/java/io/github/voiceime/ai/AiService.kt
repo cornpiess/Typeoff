@@ -12,6 +12,7 @@ import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
 import io.github.voiceime.audio.SAMPLE_RATE
+import io.github.voiceime.audio.isSilent
 import io.github.voiceime.model.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,9 +103,10 @@ class AiService : Service() {
     private fun preview(id: Int, reply: Messenger) {
         if (previewing || recorded - previewed < SAMPLE_RATE / 2) return
         if (SystemClock.elapsedRealtime() < nextPreviewAt) return
-        previewing = true
         previewed = recorded
         val samples = snapshot()
+        if (isSilent(samples)) return
+        previewing = true
         onAsr {
             val started = SystemClock.elapsedRealtime()
             val text = runCatching {
@@ -122,6 +124,10 @@ class AiService : Service() {
     }
 
     private suspend fun process(id: Int, samples: ShortArray, wantsPolish: Boolean, reply: Messenger) {
+        if (isSilent(samples)) {
+            send(reply, Protocol.FINAL, id, "")
+            return
+        }
         val raw = try {
             asrLock.withLock {
                 withContext(asrDispatcher) {
