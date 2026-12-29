@@ -1,10 +1,15 @@
 package io.github.voiceime.ime
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
@@ -20,15 +25,19 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.voiceime.ai.RemoteAiClient
 import io.github.voiceime.audio.MicRecorder
+import io.github.voiceime.model.ModelStore
 import io.github.voiceime.session.TextEditor
 import io.github.voiceime.session.VoiceController
+import io.github.voiceime.settings.Prefs
 import io.github.voiceime.ui.KeyboardActions
 import io.github.voiceime.ui.KeyboardScreen
+import io.github.voiceime.ui.SettingsActivity
 import io.github.voiceime.ui.VoiceImeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 输入法进程：只负责界面、录音和上屏，不加载任何模型。 */
 class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, TextEditor {
@@ -41,6 +50,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: RemoteAiClient
     private lateinit var controller: VoiceController
+    private val enterLabel = MutableStateFlow("换行")
 
     override fun onCreate() {
         super.onCreate()
@@ -60,16 +70,22 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             release = controller::release,
             drag = controller::drag,
             undo = controller::undo,
-            insert = controller::insertPending,
-            switchKeyboard = ::switchBack,
+            clear = controller::clear,
+            type = { currentInputConnection?.commitText(it, 1) },
             delete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
-            enter = { sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) },
+            enter = ::enter,
+            switchKeyboard = ::switchBack,
+            hide = { requestHideSelf(0) },
+            openSettings = {
+                startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
         )
         return ComposeView(this).apply {
             setContent {
                 VoiceImeTheme {
                     val state by controller.state.collectAsStateWithLifecycle()
-                    KeyboardScreen(state, actions)
+                    val label by enterLabel.collectAsStateWithLifecycle()
+                    KeyboardScreen(state, label, actions)
                 }
             }
         }
@@ -79,6 +95,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        enterLabel.value = labelFor(info)
+        styleNavigationBar()
         client.connect()
     }
 
@@ -91,6 +109,16 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         super.onFinishInput()
         controller.cancelRecording()
         controller.editorChanged()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (candidatesStart >= 0 && (newSelStart < candidatesStart || newSelStart > candidatesEnd)) {
+            controller.userMovedCursor()
+        }
     }
 
     override fun onWindowShown() {
@@ -112,8 +140,24 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         super.onDestroy()
     }
 
+    // TextEditor
+
+    override fun setPartial(text: String) {
+        currentInputConnection?.setComposingText(text, 1)
+    }
+
     override fun commit(text: String) {
         currentInputConnection?.commitText(text, 1)
+    }
+
+    override fun discardPartial() {
+        val connection = currentInputConnection ?: return
+        connection.setComposingText("", 1)
+        connection.finishComposingText()
+    }
+
+    override fun finishPartial() {
+        currentInputConnection?.finishComposingText()
     }
 
     override fun replaceBeforeCursor(old: String, new: String): Boolean {
@@ -127,11 +171,57 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         return true
     }
 
+    override fun clearAll(): String {
+        val connection = currentInputConnection ?: return ""
+        val before = connection.getTextBeforeCursor(MAX_CLEAR, 0)?.toString().orEmpty()
+        val selected = connection.getSelectedText(0)?.toString().orEmpty()
+        val after = connection.getTextAfterCursor(MAX_CLEAR, 0)?.toString().orEmpty()
+        connection.beginBatchEdit()
+        if (selected.isNotEmpty()) connection.commitText("", 1)
+        connection.deleteSurroundingText(before.length, after.length)
+        connection.endBatchEdit()
+        return before + selected + after
+    }
+
+    // 按键
+
     private fun press() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            controller.showMessage("请先打开应用授予麦克风权限")
+        when {
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+                controller.showMessage("请点“设置”授予麦克风权限")
+            !ModelStore.isAsrReady(this) -> controller.showMessage("请点“设置”下载语音模型")
+            else -> controller.press(polish = shouldPolish())
+        }
+    }
+
+    private fun shouldPolish(): Boolean {
+        if (!Prefs(this).polishEnabled || !ModelStore.activePolish(this).exists()) return false
+        // 网址、邮箱、密码框不做整理
+        val type = currentInputEditorInfo?.inputType ?: return true
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        return type and InputType.TYPE_MASK_VARIATION !in LITERAL_VARIATIONS
+    }
+
+    private fun action(info: EditorInfo?): Int {
+        val options = info?.imeOptions ?: return EditorInfo.IME_ACTION_NONE
+        if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EditorInfo.IME_ACTION_NONE
+        return options and EditorInfo.IME_MASK_ACTION
+    }
+
+    private fun labelFor(info: EditorInfo?) = when (action(info)) {
+        EditorInfo.IME_ACTION_SEND -> "发送"
+        EditorInfo.IME_ACTION_SEARCH -> "搜索"
+        EditorInfo.IME_ACTION_GO -> "前往"
+        EditorInfo.IME_ACTION_NEXT -> "下一项"
+        EditorInfo.IME_ACTION_DONE -> "完成"
+        else -> "换行"
+    }
+
+    private fun enter() {
+        if (labelFor(currentInputEditorInfo) == "换行") {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         } else {
-            controller.press()
+            currentInputConnection?.performEditorAction(action(currentInputEditorInfo))
         }
     }
 
@@ -139,5 +229,31 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         if (!switchToPreviousInputMethod()) {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
+    }
+
+    /** 让系统导航栏和键盘背景连成一体。 */
+    private fun styleNavigationBar() {
+        val target = window.window ?: return
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        @Suppress("DEPRECATION") // Android 15 起由键盘自己绘制到导航栏下方
+        target.navigationBarColor = if (night) 0xFF121212.toInt() else 0xFFF2F2F2.toInt()
+        if (Build.VERSION.SDK_INT >= 29) target.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            target.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
+        }
+    }
+
+    private companion object {
+        const val MAX_CLEAR = 20_000
+        val LITERAL_VARIATIONS = setOf(
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
     }
 }

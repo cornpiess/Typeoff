@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# 在模拟器上跑引擎测试，再用发布包走一遍引导、下载和键盘，并截图。
+set -euo pipefail
+out=screenshots
+mkdir -p $out
+pkg=io.github.voiceime
+ime=$pkg/.ime.VoiceImeService
+
+adb logcat -G 16M
+adb logcat -c
+if ! gradle connectedDebugAndroidTest -PemulatorAbi --stacktrace; then
+  adb logcat -d | grep -E 'EngineTest|AiService|AndroidRuntime' | tail -80
+  exit 1
+fi
+adb logcat -d -s EngineTest | tee $out/engine.txt
+adb uninstall $pkg || true
+
+# 找到包含指定文字的控件中心点
+locate() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -F "$1" | head -1 |
+    sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' |
+    awk '{ print int(($1+$3)/2), int(($2+$4)/2) }'
+}
+# 找不到就向上滚动页面
+find_on_page() {
+  for _ in 1 2 3 4 5 6; do
+    point=$(locate "$1")
+    if [ -n "$point" ]; then echo "$point"; return 0; fi
+    adb shell input swipe 500 1500 500 800 300
+    sleep 1
+  done
+  return 1
+}
+shot() { adb exec-out screencap -p > "$out/$1.png"; }
+
+adb install app/build/outputs/apk/release/app-release.apk
+adb logcat -c
+adb shell am start -W -n $pkg/.ui.SettingsActivity
+sleep 5
+shot 1-onboarding
+
+adb shell pm grant $pkg android.permission.RECORD_AUDIO
+# 模拟器内存小，整理开关默认关闭，这里打开以便覆盖整理引擎
+find_on_page '开始下载' >/dev/null
+unchecked=$(locate 'checkable="true" checked="false"')
+if [ -n "$unchecked" ]; then
+  adb shell input tap $unchecked
+  sleep 1
+fi
+adb shell input tap $(find_on_page '开始下载')
+sleep 8
+shot 2-downloading
+for _ in $(seq 1 90); do
+  [ -n "$(locate '下载模型  ✓')" ] && break
+  sleep 10
+done
+test -n "$(locate '下载模型  ✓')"
+
+adb shell ime enable $ime
+adb shell ime set $ime
+adb shell am force-stop $pkg
+adb shell ime set $ime
+adb shell am start -W -n $pkg/.ui.SettingsActivity
+sleep 4
+shot 3-ready
+adb shell input tap $(find_on_page '点这里弹出键盘')
+sleep 6
+shot 4-keyboard-light
+
+# uiautomator 看不到键盘窗口，按布局推算按钮位置（pixel_6：1080x2400，420dpi）
+talk="540 2006"
+adb shell input swipe $talk $talk 4000 &
+sleep 2
+shot 5-recording
+wait
+sleep 25
+shot 6-after-release
+
+adb shell cmd uimode night yes
+sleep 6
+adb shell input tap $(find_on_page '点这里弹出键盘' || echo "500 500")
+sleep 5
+shot 7-keyboard-dark
+
+adb logcat -d > $out/logcat.txt
+if grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|(ASR|Polish)( load)? failed' $out/logcat.txt; then
+  echo "应用运行出错"; exit 1
+fi

@@ -1,6 +1,7 @@
 package io.github.voiceime.ai
 
 sealed interface AiEvent {
+    data class Partial(val id: Int, val text: String) : AiEvent
     data class Raw(val id: Int, val text: String) : AiEvent
     data class Final(val id: Int, val text: String) : AiEvent
     data class Error(val id: Int, val message: String) : AiEvent
@@ -11,8 +12,8 @@ sealed interface AiEvent {
 interface AiClient {
     var listener: (AiEvent) -> Unit
     val isConnected: Boolean
-    fun start(id: Int)
+    fun start(id: Int, polish: Boolean)
     fun audio(id: Int, samples: ShortArray)
-    fun stop(id: Int)
+    fun stop(id: Int, polish: Boolean)
     fun cancel(id: Int)
 }

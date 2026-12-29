@@ -14,21 +14,35 @@ android {
         applicationId = "io.github.voiceime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
-        // 只发布 64 位
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+        versionName = "0.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 只发布 64 位；x86_64 仅用于 CI 模拟器测试
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
+        }
     }
 
     buildFeatures { compose = true }
+
+    // 固定签名来自 CI 的 Secrets；没有时退回调试签名
+    val keystore = System.getenv("KEYSTORE_FILE")?.let(::file)?.takeIf { it.exists() }
+    if (keystore != null) {
+        signingConfigs.create("fixed") {
+            storeFile = keystore
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "lite-keyboard"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // TODO: 换成固定的发布签名
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "fixed" else "debug")
         }
     }
 
@@ -55,6 +69,11 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
     implementation(libs.litertlm)
+    // sherpa-onnx 不在 Maven 上，先运行 scripts/fetch-deps.sh
+    implementation(files("libs/sherpa-onnx.aar"))
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

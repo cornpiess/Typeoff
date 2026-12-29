@@ -1,14 +1,36 @@
 package io.github.voiceime.ai
 
-/** 小模型可能跑题，输出明显异常时退回识别原文。 */
+/** 小模型可能回答问题、执行指令或吞掉内容；输出和原话差太多时退回原话。 */
 object PolishGuard {
     private val thinking = Regex("(?s)<think>.*?</think>")
+    private val fillers = Regex("嗯|呃|啊|哦|那个|就是说|然后")
+    private val repeats = Regex("(.{1,4}?)\\1+")
+    private val corrections = Regex("不对|不是|改成|算了|说错")
+
+    private fun content(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+
+    /** 很短的话不需要整理，还容易被小模型改坏。 */
+    fun shouldPolish(raw: String) = content(raw).length >= 5
 
     fun accept(raw: String, output: String): String {
         val text = output.replace(thinking, "").trim()
-        val unusable = text.isEmpty() ||
-            text.contains("<think>") ||
-            text.length > raw.length * 3 / 2 + 8
-        return if (unusable) raw else text
+        val result = content(text)
+        if (result.isEmpty() || text.contains("<think>")) return raw
+
+        // 新增的字过多：模型在自己创作
+        val available = content(raw).groupingBy { it }.eachCount().toMutableMap()
+        val added = result.count { c ->
+            val left = available[c] ?: 0
+            if (left > 0) available[c] = left - 1
+            left == 0
+        }
+        if (added > result.length / 5) return raw
+
+        // 丢掉的字过多：模型吞了内容。改口本来就会删掉较多文字
+        val essential = content(raw.replace(fillers, "").replace(repeats, "$1"))
+        val kept = result.replace(repeats, "$1")
+        val minimum = if (corrections.containsMatchIn(raw)) 0.35 else 0.8
+        if (kept.length < essential.length * minimum) return raw
+        return text
     }
 }

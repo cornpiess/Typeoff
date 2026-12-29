@@ -12,7 +12,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -22,20 +22,27 @@ class VoiceControllerTest {
         override var listener: (AiEvent) -> Unit = {}
         override val isConnected = true
         val calls = mutableListOf<String>()
-        override fun start(id: Int) { calls += "start" }
+        override fun start(id: Int, polish: Boolean) { calls += "start" }
         override fun audio(id: Int, samples: ShortArray) = Unit
-        override fun stop(id: Int) { calls += "stop" }
+        override fun stop(id: Int, polish: Boolean) { calls += "stop" }
         override fun cancel(id: Int) { calls += "cancel" }
     }
 
+    /** 光标固定在末尾的输入框。 */
     private class FakeEditor : TextEditor {
-        var text = ""
-        override fun commit(text: String) { this.text += text }
+        var committed = ""
+        var partial = ""
+        val text get() = committed + partial
+        override fun setPartial(text: String) { partial = text }
+        override fun commit(text: String) { committed += text; partial = "" }
+        override fun discardPartial() { partial = "" }
+        override fun finishPartial() { committed += partial; partial = "" }
         override fun replaceBeforeCursor(old: String, new: String): Boolean {
-            if (!text.endsWith(old)) return false
-            text = text.removeSuffix(old) + new
+            if (!committed.endsWith(old)) return false
+            committed = committed.removeSuffix(old) + new
             return true
         }
+        override fun clearAll() = text.also { committed = ""; partial = "" }
     }
 
     private val client = FakeClient()
@@ -53,7 +60,7 @@ class VoiceControllerTest {
         VoiceController(backgroundScope, client, recorder, editor) { currentTime }
 
     private fun TestScope.speak(controller: VoiceController, millis: Long = 1000) {
-        controller.press()
+        controller.press(polish = true)
         advanceTimeBy(millis)
         controller.release(cancel = false)
         advanceTimeBy(200)
@@ -61,15 +68,34 @@ class VoiceControllerTest {
     }
 
     @Test
-    fun commitsPolishedTextAndCanUndo() = runTest {
+    fun showsPartialThenReplacesAndCanUndo() = runTest {
         val controller = controller()
-        speak(controller)
+        controller.press(polish = true)
+        advanceTimeBy(1000)
+        client.listener(AiEvent.Partial(1, "嗯你"))
+        assertEquals("嗯你", editor.text)
+        controller.release(cancel = false)
+        advanceTimeBy(200)
+        runCurrent()
         client.listener(AiEvent.Raw(1, "嗯你好"))
+        assertEquals("嗯你好", editor.text)
         client.listener(AiEvent.Final(1, "你好。"))
         assertEquals("你好。", editor.text)
-        assertTrue(controller.state.value.canUndo)
         controller.undo()
         assertEquals("嗯你好", editor.text)
+    }
+
+    @Test
+    fun cancelRemovesPartial() = runTest {
+        val controller = controller()
+        controller.press(polish = true)
+        advanceTimeBy(1000)
+        client.listener(AiEvent.Partial(1, "说错了"))
+        controller.release(cancel = true)
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals("", editor.text)
+        assertEquals(listOf("start", "cancel"), client.calls)
     }
 
     @Test
@@ -81,24 +107,32 @@ class VoiceControllerTest {
     }
 
     @Test
-    fun timeoutCommitsRawText() = runTest {
+    fun timeoutKeepsRawText() = runTest {
         val controller = controller()
         speak(controller)
         client.listener(AiEvent.Raw(1, "原文"))
-        advanceTimeBy(16_000)
+        advanceTimeBy(21_000)
         runCurrent()
-        assertEquals("原文", editor.text)
+        assertEquals("原文", editor.committed)
     }
 
     @Test
-    fun doesNotCommitIntoAnotherField() = runTest {
+    fun doesNotWriteIntoAnotherField() = runTest {
         val controller = controller()
         speak(controller)
         controller.editorChanged()
         client.listener(AiEvent.Final(1, "你好"))
         assertEquals("", editor.text)
-        assertTrue(controller.state.value.canInsert)
-        controller.insertPending()
-        assertEquals("你好", editor.text)
+        assertNull(controller.state.value.undoLabel)
+    }
+
+    @Test
+    fun clearCanBeUndone() = runTest {
+        val controller = controller()
+        editor.committed = "草稿"
+        controller.clear()
+        assertEquals("", editor.text)
+        controller.undo()
+        assertEquals("草稿", editor.text)
     }
 }

@@ -1,4 +1,4 @@
-# 给 AI 编程代理的说明
+﻿# 给 AI 编程代理的说明
 
 项目：完全本地运行的安卓语音输入法。先读 `产品与技术方案.md`。
 
@@ -23,29 +23,31 @@
 - 状态机的改动要补单元测试。
 - 发布包开启 R8。新增依赖时留意体积，有 JNI 回调的库要加 keep 规则，并在真机上验证。
 
-## 构建
+## 构建与测试
 
-仓库不含 Gradle wrapper，由 GitHub Actions 安装 Gradle 9.9.4 并编译，APK 在运行结果的 Artifacts 里。
-所有者本地没有 Android 开发环境，所以每次改动后都要确认 Actions 通过。
+仓库不含 Gradle wrapper，由 GitHub Actions 安装 Gradle 9.9.4。所有者本地没有 Android 开发环境，
+每次改动后必须确认 Actions 通过：
 
-## 现状
+- `build`：单元测试、发布包、权限检查、64 位与 16KB 页检查；主分支发布到 Releases 的 `nightly`。
+- `device-test`：模拟器上下载模型并运行识别和整理，再用发布包走引导流程并截图（看 `screenshots` 产物）。
 
-框架能否编译以 GitHub Actions 结果为准；**还没有在真机上运行过**。
-识别是占位实现；模型下载未实现。
+签名密钥在仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`），不要更换，否则用户无法覆盖安装。
+sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA-256。
 
-## 任务（按顺序，一项一个提交）
+## 模型与提示词
 
-1. 保持 CI 通过。
-2. 固定调试签名（目前每次 CI 生成的签名不同，覆盖安装会失败，卸载会丢模型）。
-   用仓库 Secrets 保存密钥库，不要提交到仓库。
-3. 接入 sherpa-onnx + SenseVoice-Small int8，替换 `PlaceholderAsrEngine`。
-   AAR 从官方 Release 下载并校验 SHA-256。
-4. 模型下载模块：HTTPS、断点续传、SHA-256 校验、国内镜像。同时支持手动导入识别模型。
-5. 导入润色模型后先试运行，失败则保留原模型；设置页可删除和恢复默认。
-6. 在真机上对比 Qwen3.5-0.8B、Qwen3 0.6B，记录耗时、内存、改变原意的比例。
-7. 界面打磨：声波、60 秒倒计时、应用图标、无障碍。
+- 识别：SenseVoice-Small int8。整理：Qwen3.5-0.8B mixed48。清单和校验值在 `model/ModelCatalog.kt`。
+- 整理提示词和示例在 `ai/LiteRtPolishEngine.kt`。这个小模型会回答问题、执行指令、吞内容，
+  `ai/PolishGuard.kt` 是兜底。改提示词或换模型前，用同一批句子回归（含问句、指令句、长句、改口）。
+- 电脑端实测（仅 CPU）：Qwen3.5 加示例明显好于 Qwen3-0.6B，后者出现过编造。
 
-注意：`app/build.gradle.kts` 排除了 litertlm 带来的 Play 和 WorkManager 传递依赖，
-编译通过不代表运行正常，导入模型后需要在真机上确认不崩溃。
+## 待办（按优先级）
+
+1. 根据所有者的真机反馈修问题，记录耗时、内存、改变原意的比例。
+2. 热词与个人词库；历史记录（默认关闭）。
+3. 长语音按停顿分段（VAD），避免边说边识别越来越慢。
+4. 整理模型的中文微调；GPU 后端。
+5. 界面：声波、无障碍；设置里支持手动导入识别模型。
+6. 补开源许可证（等所有者确认，建议 Apache-2.0）。
 
 需要真机才能确认的结果不要声称已验证，请写清楚让所有者测试的步骤。

@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import io.github.voiceime.audio.SAMPLE_RATE
 import io.github.voiceime.model.ModelStore
@@ -19,21 +20,35 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 运行在 :ai 进程。模型按需加载，闲置或内存紧张时释放。 */
 class AiService : Service() {
+    // 识别和整理分开排队，加载大模型时不耽误边说边出字
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val asrDispatcher = Dispatchers.Default.limitedParallelism(1)
 
-    // 整理时会挂起，用锁保证不会在推理中途释放模型
-    private val engines = Mutex()
-    private val asr: AsrEngine = PlaceholderAsrEngine()
-    private val polish: PolishEngine by lazy { LiteRtPolishEngine(ModelStore.polishModel(this), cacheDir) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val llmDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val asrLock = Mutex()
+    private val llmLock = Mutex()
 
-    private val main = Handler(Looper.getMainLooper())
+    private val asr: AsrEngine by lazy { SenseVoiceEngine(File(ModelStore.root(this), "asr")) }
+    private val polish: PolishEngine by lazy {
+        LiteRtPolishEngine({ ModelStore.activePolish(this) }, cacheDir)
+    }
+
+    // 以下字段只在主线程访问
     private val chunks = mutableListOf<ShortArray>()
     private var session = 0
+    private var recorded = 0
+    private var previewed = 0
+    private var previewing = false
+    private var nextPreviewAt = 0L
 
+    private val main = Handler(Looper.getMainLooper())
     private val unload = Runnable { releaseModels() }
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { handle(it); true })
 
@@ -46,53 +61,102 @@ class AiService : Service() {
                 main.removeCallbacks(unload)
                 session = id
                 chunks.clear()
+                recorded = 0
+                previewed = 0
                 // 边说边加载；失败会在处理时再次尝试
-                launchLocked {
-                    runCatching { asr.load() }
-                    runCatching { polish.load() }
+                onAsr { runCatching { asr.load() }.onFailure { Log.e(TAG, "ASR load failed", it) } }
+                if (msg.arg2 == 1) {
+                    onLlm { runCatching { polish.load() }.onFailure { Log.e(TAG, "Polish load failed", it) } }
                 }
             }
             Protocol.AUDIO -> if (id == session) {
-                msg.data.getShortArray(Protocol.KEY_AUDIO)?.let { chunks.add(it) }
+                val chunk = msg.data.getShortArray(Protocol.KEY_AUDIO) ?: return
+                chunks.add(chunk)
+                recorded += chunk.size
+                msg.replyTo?.let { preview(id, it) }
             }
             Protocol.CANCEL -> if (id == session) {
+                session = 0
                 chunks.clear()
                 scheduleUnload()
             }
             Protocol.STOP -> if (id == session) {
-                val samples = ShortArray(chunks.sumOf { it.size })
-                var offset = 0
-                chunks.forEach { it.copyInto(samples, offset); offset += it.size }
+                val samples = snapshot()
                 chunks.clear()
                 val reply = msg.replyTo ?: return
-                launchLocked { process(id, samples, reply) }
+                val wantsPolish = msg.arg2 == 1
+                scope.launch { process(id, samples, wantsPolish, reply) }
                 scheduleUnload()
             }
         }
     }
 
-    private fun launchLocked(block: suspend () -> Unit) {
-        scope.launch { engines.withLock { block() } }
+    private fun snapshot(): ShortArray {
+        val samples = ShortArray(chunks.sumOf { it.size })
+        var offset = 0
+        chunks.forEach { it.copyInto(samples, offset); offset += it.size }
+        return samples
     }
 
-    private suspend fun process(id: Int, samples: ShortArray, reply: Messenger) {
+    /** 边说边识别：反复识别已录到的全部音频，上一次没做完就跳过。 */
+    private fun preview(id: Int, reply: Messenger) {
+        if (previewing || recorded - previewed < SAMPLE_RATE / 2) return
+        if (SystemClock.elapsedRealtime() < nextPreviewAt) return
+        previewing = true
+        previewed = recorded
+        val samples = snapshot()
+        onAsr {
+            val started = SystemClock.elapsedRealtime()
+            val text = runCatching {
+                asr.load()
+                asr.transcribe(samples, SAMPLE_RATE)
+            }.getOrNull()
+            val elapsed = SystemClock.elapsedRealtime() - started
+            main.post {
+                previewing = false
+                // 识别越慢，间隔越长
+                nextPreviewAt = SystemClock.elapsedRealtime() + elapsed
+                if (id == session && !text.isNullOrEmpty()) send(reply, Protocol.PARTIAL, id, text)
+            }
+        }
+    }
+
+    private suspend fun process(id: Int, samples: ShortArray, wantsPolish: Boolean, reply: Messenger) {
         val raw = try {
-            asr.load()
-            asr.transcribe(samples, SAMPLE_RATE)
+            asrLock.withLock {
+                withContext(asrDispatcher) {
+                    asr.load()
+                    asr.transcribe(samples, SAMPLE_RATE)
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "ASR failed", e)
             send(reply, Protocol.ERROR, id, "识别失败")
             return
         }
         send(reply, Protocol.RAW, id, raw)
-        val result = try {
-            polish.load()
-            polish.polish(raw)
-        } catch (e: Exception) {
-            Log.e(TAG, "Polish failed", e)
-            raw
+        var result = raw
+        if (wantsPolish && PolishGuard.shouldPolish(raw)) {
+            try {
+                llmLock.withLock {
+                    withContext(llmDispatcher) {
+                        polish.load()
+                        result = polish.polish(raw)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Polish failed", e)
+            }
         }
         send(reply, Protocol.FINAL, id, result)
+    }
+
+    private fun onAsr(block: () -> Unit) {
+        scope.launch { asrLock.withLock { withContext(asrDispatcher) { block() } } }
+    }
+
+    private fun onLlm(block: () -> Unit) {
+        scope.launch { llmLock.withLock { withContext(llmDispatcher) { block() } } }
     }
 
     private fun send(reply: Messenger, what: Int, id: Int, text: String) {
@@ -110,9 +174,9 @@ class AiService : Service() {
         main.postDelayed(unload, IDLE_MS)
     }
 
-    private fun releaseModels() = launchLocked {
-        asr.release()
-        polish.release()
+    private fun releaseModels() {
+        onAsr { asr.release() }
+        onLlm { polish.release() }
     }
 
     override fun onTrimMemory(level: Int) {

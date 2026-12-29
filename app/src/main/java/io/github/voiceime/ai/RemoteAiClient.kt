@@ -23,6 +23,7 @@ class RemoteAiClient(private val context: Context) : AiClient {
         Handler(Looper.getMainLooper()) { msg ->
             val text = msg.data.getString(Protocol.KEY_TEXT).orEmpty()
             when (msg.what) {
+                Protocol.PARTIAL -> listener(AiEvent.Partial(msg.arg1, text))
                 Protocol.RAW -> listener(AiEvent.Raw(msg.arg1, text))
                 Protocol.FINAL -> listener(AiEvent.Final(msg.arg1, text))
                 Protocol.ERROR -> listener(AiEvent.Error(msg.arg1, text))
@@ -55,17 +56,17 @@ class RemoteAiClient(private val context: Context) : AiClient {
         service = null
     }
 
-    override fun start(id: Int) = send(Protocol.START, id)
+    override fun start(id: Int, polish: Boolean) = send(Protocol.START, id, polish = polish)
 
     override fun audio(id: Int, samples: ShortArray) =
         send(Protocol.AUDIO, id, Bundle().apply { putShortArray(Protocol.KEY_AUDIO, samples) })
 
-    override fun stop(id: Int) = send(Protocol.STOP, id)
+    override fun stop(id: Int, polish: Boolean) = send(Protocol.STOP, id, polish = polish)
 
     override fun cancel(id: Int) = send(Protocol.CANCEL, id)
 
-    private fun send(what: Int, id: Int, data: Bundle? = null) {
-        val msg = Message.obtain(null, what, id, 0)
+    private fun send(what: Int, id: Int, data: Bundle? = null, polish: Boolean = false) {
+        val msg = Message.obtain(null, what, id, if (polish) 1 else 0)
         if (data != null) msg.data = data
         msg.replyTo = replies
         try {
