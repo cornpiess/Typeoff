@@ -59,10 +59,10 @@ test -n "$(locate '下载模型  ✓')"
 
 adb shell ime enable $ime
 adb shell ime set $ime
-adb shell am force-stop $pkg
-adb shell ime set $ime
 adb shell am start -W -n $pkg/.ui.SettingsActivity
 sleep 4
+# 确认当前输入法确实是本应用，否则后面的截图测的是系统键盘
+adb shell settings get secure default_input_method | grep -F $pkg
 shot 3-ready
 adb shell input tap $(find_on_page '点这里弹出键盘')
 sleep 6
@@ -76,12 +76,16 @@ shot 5-recording
 wait
 sleep 25
 shot 6-after-release
+adb shell settings get secure default_input_method | grep -F $pkg
+# 模拟器麦克风是静音的：占位提示还在，说明没有凭空写出文字
+test -n "$(locate '点这里弹出键盘')"
 
 adb shell cmd uimode night yes
 sleep 6
 adb shell input tap $(find_on_page 'class="android.widget.EditText"')
 sleep 5
 shot 7-keyboard-dark
+adb shell settings get secure default_input_method | grep -F $pkg
 
 adb logcat -d > $out/logcat.txt
 if grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|(ASR|Polish)( load)? failed' $out/logcat.txt; then
