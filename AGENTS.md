@@ -1,4 +1,4 @@
-﻿# 给 AI 编程代理的说明
+# 给 AI 编程代理的说明
 
 项目：完全本地运行的安卓语音输入法。先读 `产品与技术方案.md`。
 
@@ -15,7 +15,7 @@
 
 ## 技术栈与架构
 
-- Android 17（compileSdk/targetSdk 37），minSdk 28，只发布 arm64-v8a，原生库需支持 16 KB 页。
+- Android 17（compileSdk/targetSdk 37），minSdk 36（Android 16），只发布 arm64-v8a，原生库需支持 16 KB 页。
 - Kotlin、协程与 Flow、Jetpack Compose、Material 3。依赖版本集中在 `gradle/libs.versions.toml`，用最新稳定版。
 - 单向数据流：`ui`（无状态 Composable）→ `session/VoiceController`（StateFlow 状态机，不依赖 Android 类）
   → `audio`、`ai`（接口加实现）。`ime` 只做系统对接。
@@ -39,6 +39,7 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 - 识别：SenseVoice-Small int8。整理：Qwen3.5-0.8B mixed48。清单和校验值在 `model/ModelCatalog.kt`。
 - 整理提示词和示例在 `ai/LiteRtPolishEngine.kt`。这个小模型会回答问题、执行指令、吞内容，
   `ai/PolishGuard.kt` 是兜底。改提示词或换模型前，用同一批句子回归（含问句、指令句、长句、改口）。
+- 整理模型优先 GPU，失败退回 CPU（`LiteRtPolishEngine` 的标记文件机制）。GPU 速度未在所有者手机上验证。
 - 电脑端实测（仅 CPU）：Qwen3.5 加示例明显好于 Qwen3-0.6B，后者出现过编造。
 
 ## 待办（按优先级）
@@ -46,7 +47,7 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 1. 根据所有者的真机反馈修问题，记录耗时、内存、改变原意的比例。
 2. 热词与个人词库；历史记录（默认关闭）。
 3. 长语音按停顿分段（VAD），避免边说边识别越来越慢。
-4. 整理模型的中文微调；GPU 后端。
+4. 整理模型的中文微调。
 5. 界面：声波、无障碍；设置里支持手动导入识别模型。
 6. 补开源许可证（等所有者确认，建议 Apache-2.0）。
 

@@ -82,8 +82,9 @@ jobs:
           gradle assembleRelease -PemulatorAbi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          # Android 17 且使用 16KB 内存页
+          api-level: 37.0
+          target: google_apis_ps16k
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M

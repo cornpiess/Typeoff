@@ -8,7 +8,7 @@ interface AsrEngine {
 }
 
 interface PolishEngine {
-    fun load()
+    suspend fun load()
     suspend fun polish(raw: String): String
     fun release()
 }

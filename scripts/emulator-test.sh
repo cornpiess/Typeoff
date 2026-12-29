@@ -9,10 +9,10 @@ ime=$pkg/.ime.VoiceImeService
 adb logcat -G 16M
 adb logcat -c
 if ! gradle connectedDebugAndroidTest -PemulatorAbi --stacktrace; then
-  adb logcat -d | grep -E 'EngineTest|AiService|AndroidRuntime' | tail -80
+  adb logcat -d | grep -E 'EngineTest|PolishEngine|AiService|AndroidRuntime|DEBUG' | tail -120
   exit 1
 fi
-adb logcat -d -s EngineTest | tee $out/engine.txt
+adb logcat -d -s EngineTest PolishEngine | tee $out/engine.txt
 adb uninstall $pkg || true
 
 # 找到包含指定文字的控件中心点

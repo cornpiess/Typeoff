@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -238,11 +237,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             Configuration.UI_MODE_NIGHT_YES
         @Suppress("DEPRECATION") // Android 15 起由键盘自己绘制到导航栏下方
         target.navigationBarColor = if (night) 0xFF121212.toInt() else 0xFFF2F2F2.toInt()
-        if (Build.VERSION.SDK_INT >= 29) target.isNavigationBarContrastEnforced = false
-        if (Build.VERSION.SDK_INT >= 30) {
-            val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            target.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
-        }
+        target.isNavigationBarContrastEnforced = false
+        val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        target.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
     }
 
     private companion object {

@@ -44,7 +44,7 @@ class EngineTest {
         Log.i("EngineTest", "ASR: $recognized")
         assertTrue(recognized, recognized.contains("开"))
 
-        val polish = LiteRtPolishEngine({ ModelStore.activePolish(context) }, context.cacheDir)
+        val polish = LiteRtPolishEngine({ ModelStore.activePolish(context) }, context.cacheDir, context.filesDir)
         polish.load()
         val result = polish.polish("嗯那个我们明天三点开会吧啊不对是四点开会")
         polish.release()

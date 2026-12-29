@@ -38,7 +38,7 @@ class AiService : Service() {
 
     private val asr: AsrEngine by lazy { SenseVoiceEngine(File(ModelStore.root(this), "asr")) }
     private val polish: PolishEngine by lazy {
-        LiteRtPolishEngine({ ModelStore.activePolish(this) }, cacheDir)
+        LiteRtPolishEngine({ ModelStore.activePolish(this) }, cacheDir, filesDir)
     }
 
     // 以下字段只在主线程访问
@@ -161,7 +161,7 @@ class AiService : Service() {
         scope.launch { asrLock.withLock { withContext(asrDispatcher) { block() } } }
     }
 
-    private fun onLlm(block: () -> Unit) {
+    private fun onLlm(block: suspend () -> Unit) {
         scope.launch { llmLock.withLock { withContext(llmDispatcher) { block() } } }
     }
 

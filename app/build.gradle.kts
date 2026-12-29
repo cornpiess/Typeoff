@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.voiceime"
-        minSdk = 28
+        minSdk = 36
         targetSdk = 37
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionName = "0.2.0"
@@ -34,6 +34,10 @@ android {
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = "lite-keyboard"
             keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            // 同时带上多种签名格式，兼容对安装包检查较严的系统
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
