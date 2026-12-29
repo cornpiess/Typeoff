@@ -4,7 +4,7 @@ set -euo pipefail
 out=screenshots
 mkdir -p $out
 pkg=io.github.cornpiess.hushtype
-ime=$pkg/$pkg.ime.VoiceImeService
+ime=$pkg/.ime.VoiceImeService
 
 adb logcat -G 16M
 adb logcat -c

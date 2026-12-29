@@ -93,7 +93,8 @@ class LiteRtPolishEngine(
         try {
             created.initialize()
         } catch (e: Exception) {
-            created.close()
+            // 未初始化成功时 close() 自己会抛异常，不能盖掉真正的错误
+            runCatching { created.close() }
             throw e
         }
         return created
