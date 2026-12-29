@@ -135,9 +135,8 @@ shot 8-notes
 adb shell input tap 540 2150
 sleep 8
 shot 9-recording
-stop=$(locate 'text="停止"')
-test -n "$stop"
-adb shell input tap $stop
+# 计时器一直刷新，uiautomator 等不到界面静止，按坐标点停止按钮
+adb shell input tap 540 2169
 sleep 10
 shot 10-note
 adb shell input keyevent BACK
