@@ -1,3 +1,6 @@
+import java.time.LocalDate
+import java.time.ZoneId
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -5,7 +8,7 @@ plugins {
 
 // 版本号带构建序号和日期，例如 0.4.31 (2026-12-29)
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-val buildDate = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+val buildDate = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString()
 
 android {
     namespace = "io.github.cornpiess.typeoff"
