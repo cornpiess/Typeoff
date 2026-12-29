@@ -8,5 +8,8 @@ If you use this project or parts of it, keep this notice and credit the source
 as required by section 4 of the Apache License 2.0.
 
 Bundled third-party data:
+- app/src/main/assets/pinyin.dat is derived from the AOSP PinyinIME dictionary
+  (rawdict_utf16_65105_freq.txt), Copyright The Android Open Source Project,
+  Apache License 2.0.
 - app/src/main/assets/en_words.dat is derived from the AOSP LatinIME English
   word list, Copyright The Android Open Source Project, Apache License 2.0.

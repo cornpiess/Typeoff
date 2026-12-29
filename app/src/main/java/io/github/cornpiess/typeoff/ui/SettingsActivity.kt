@@ -111,6 +111,7 @@ private fun SettingsScreen() {
     var polishEnabled by remember { mutableStateOf(prefs.polishEnabled) }
     var withPolish by rememberSaveable { mutableStateOf(prefs.recommendsPolish) }
     var trial by rememberSaveable { mutableStateOf("") }
+    var chinese by remember { mutableStateOf(prefs.chineseKeyboard) }
     val changed = { revision++; Unit }
 
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
@@ -187,6 +188,12 @@ private fun SettingsScreen() {
                     polishEnabled = it
                 }
                 if (polishEnabled) StyleSettings(prefs)
+                HorizontalDivider()
+                Toggle(stringResource(R.string.chinese_keyboard), chinese) {
+                    prefs.chineseKeyboard = it
+                    chinese = it
+                }
+                Hint(stringResource(R.string.chinese_keyboard_hint))
             }
 
             Heading(stringResource(R.string.section_asr))

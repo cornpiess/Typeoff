@@ -3,6 +3,7 @@ package io.github.cornpiess.typeoff.settings
 import android.app.ActivityManager
 import android.content.Context
 import io.github.cornpiess.typeoff.ai.Preset
+import java.util.Locale
 
 class Prefs(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -25,8 +26,13 @@ class Prefs(context: Context) {
         get() = store.getString("prompt", "").orEmpty()
         set(value) = store.edit().putString("prompt", value).apply()
 
-    /** 上次用的是英文键盘还是语音。 */
-    var english: Boolean
-        get() = store.getBoolean("english", false)
-        set(value) = store.edit().putBoolean("english", value).apply()
+    /** 中文环境默认带拼音键盘，其他语言默认关闭。 */
+    var chineseKeyboard: Boolean
+        get() = store.getBoolean("chinese", Locale.getDefault().language == "zh")
+        set(value) = store.edit().putBoolean("chinese", value).apply()
+
+    /** 上次用的键盘。 */
+    var keyboardMode: String
+        get() = store.getString("mode", "VOICE").orEmpty()
+        set(value) = store.edit().putString("mode", value).apply()
 }

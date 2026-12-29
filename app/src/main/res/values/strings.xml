@@ -170,4 +170,9 @@
     <string name="about_text">The network is only used to download models. Speech: SenseVoice, X-ASR, Qwen3-ASR. Text: Qwen3.5. Speakers: pyannote, 3D-Speaker. English word list: AOSP LatinIME.</string>
     <string name="version">Version %1$s</string>
     <string name="source_code">Source code</string>
+    <string name="key_menu">Menu</string>
+    <string name="style_off">Off</string>
+    <string name="menu_symbols">Emoji</string>
+    <string name="chinese_keyboard">Chinese pinyin keyboard</string>
+    <string name="chinese_keyboard_hint">Tap the globe key to cycle voice, pinyin and English; long-press it to switch input methods.</string>
 </resources>

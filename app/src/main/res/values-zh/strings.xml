@@ -164,4 +164,9 @@
     <string name="about_text">联网只用于下载模型。语音识别：SenseVoice、X-ASR、Qwen3-ASR；文字整理：Qwen3.5；说话人：pyannote、3D-Speaker；英文词表：AOSP LatinIME。</string>
     <string name="version">版本 %1$s</string>
     <string name="source_code">查看源代码</string>
+    <string name="key_menu">功能菜单</string>
+    <string name="style_off">不整理</string>
+    <string name="menu_symbols">表情符号</string>
+    <string name="chinese_keyboard">中文拼音键盘</string>
+    <string name="chinese_keyboard_hint">点地球键在语音、拼音、英文间切换，长按换成其他输入法。</string>
 </resources>

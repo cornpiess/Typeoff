@@ -19,7 +19,9 @@ own: no account, no cloud, no analytics, and code you can read to check that.
 **Voice keyboard**
 - Hold to talk. Text appears while you speak and is polished when you let go; one tap brings back the original.
 - Light, medium or your own prompt for polishing.
-- A small built-in English keyboard with suggestions and autocorrect, so fixing a word doesn't mean switching keyboards.
+- Small built-in pinyin and English keyboards for fixing words, all behind one globe key: tap to cycle, long-press to
+  switch input methods. Hold the space bar to talk from any of them.
+- Delete key: swipe up to clear, swipe down to bring it back.
 
 **Notebook**
 - **Recordings**: live transcript, speaker labels, rename speakers, fix typos, re-transcribe, export audio.

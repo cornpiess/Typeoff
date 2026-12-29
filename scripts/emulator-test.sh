@@ -98,7 +98,7 @@ shot 4-keyboard-light
 keyboard_shown
 
 # uiautomator 看不到键盘窗口，按布局推算按钮位置（pixel_6：1080x2400，420dpi）
-talk="540 1996"
+talk="540 1909"
 adb shell input swipe $talk $talk 4000 &
 sleep 2
 shot 5-recording
@@ -109,21 +109,33 @@ adb shell settings get secure default_input_method | grep -F $pkg
 # 模拟器麦克风是静音的：占位提示还在，说明没有凭空写出文字
 test -n "$(locate '点这里弹出键盘')"
 
-# 切到英文键盘，打几个字母。坐标按布局推算（pixel_6：1080x2400）
-adb shell input tap 242 2190
-sleep 3
-shot 6b-english
-# helo + space should be auto-corrected
-# pixel_6 1080x2400: row1 y=1767, row2 y=1909, bottom y=2193
-adb shell input tap 645 1909
-adb shell input tap 275 1767
-adb shell input tap 959 1909
-adb shell input tap 911 1767
+# 键盘内部按坐标点（pixel_6 1080x2400）。语音界面的地球键在左下，切到拼音键盘
+adb shell input tap 76 2193
+sleep 4
+shot 6b-pinyin
+# 输入 nihao 再按空格，应当上屏“你好”
+for point in "755 2051" "805 1767" "645 1909" "121 1909" "911 1767"; do adb shell input tap $point; done
+sleep 1
+shot 6c-candidates
 adb shell input tap 586 2193
-sleep 3
-shot 6c-typed
+sleep 2
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb exec-out cat /sdcard/ui.xml | grep -iq 'text="hello '
+adb exec-out cat /sdcard/ui.xml | grep -q 'text="你好'
+# 地球键切到英文键盘；helo 加空格应纠正为 hello
+adb shell input tap 223 2193
+sleep 4
+shot 6d-english
+for point in "645 1909" "275 1767" "959 1909" "911 1767"; do adb shell input tap $point; done
+adb shell input tap 586 2193
+sleep 2
+shot 6e-typed
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+adb exec-out cat /sdcard/ui.xml | grep -iq 'hello '
+# 左上角功能面板
+adb shell input tap 79 1628
+sleep 2
+shot 6f-menu
+adb shell input tap 79 1628
 
 adb shell cmd uimode night yes
 sleep 6

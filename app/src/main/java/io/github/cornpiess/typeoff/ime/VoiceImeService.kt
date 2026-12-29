@@ -1,14 +1,11 @@
 package io.github.cornpiess.typeoff.ime
 
-import io.github.cornpiess.typeoff.R
-import io.github.cornpiess.typeoff.session.voiceStrings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
-import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsetsController
@@ -25,23 +22,29 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.cornpiess.typeoff.R
 import io.github.cornpiess.typeoff.ai.PolishRequest
 import io.github.cornpiess.typeoff.ai.Preset
+import io.github.cornpiess.typeoff.ai.RemoteAiClient
+import io.github.cornpiess.typeoff.audio.MicRecorder
 import io.github.cornpiess.typeoff.english.EnglishTyping
 import io.github.cornpiess.typeoff.english.FieldRules
 import io.github.cornpiess.typeoff.english.TypingEditor
 import io.github.cornpiess.typeoff.english.WordList
-import io.github.cornpiess.typeoff.ui.EnglishActions
-import io.github.cornpiess.typeoff.ui.EnglishKeyboard
-import io.github.cornpiess.typeoff.ui.Page
-import io.github.cornpiess.typeoff.ai.RemoteAiClient
-import io.github.cornpiess.typeoff.audio.MicRecorder
 import io.github.cornpiess.typeoff.model.ModelStore
+import io.github.cornpiess.typeoff.pinyin.PinyinEngine
+import io.github.cornpiess.typeoff.pinyin.PinyinInput
+import io.github.cornpiess.typeoff.session.Phase
 import io.github.cornpiess.typeoff.session.TextEditor
 import io.github.cornpiess.typeoff.session.VoiceController
+import io.github.cornpiess.typeoff.session.voiceStrings
 import io.github.cornpiess.typeoff.settings.Prefs
+import io.github.cornpiess.typeoff.ui.Keyboard
 import io.github.cornpiess.typeoff.ui.KeyboardActions
-import io.github.cornpiess.typeoff.ui.KeyboardScreen
+import io.github.cornpiess.typeoff.ui.KeyboardState
+import io.github.cornpiess.typeoff.ui.Mode
+import io.github.cornpiess.typeoff.ui.NotesActivity
+import io.github.cornpiess.typeoff.ui.Page
 import io.github.cornpiess.typeoff.ui.SettingsActivity
 import io.github.cornpiess.typeoff.ui.VoiceImeTheme
 import kotlinx.coroutines.CoroutineScope
@@ -63,14 +66,20 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: RemoteAiClient
     private lateinit var controller: VoiceController
-    private val enterLabel = MutableStateFlow("")
-    private val english = MutableStateFlow(false)
+
+    private val mode = MutableStateFlow(Mode.VOICE)
     private val page = MutableStateFlow(Page.LETTERS)
-    /** 整理方式的名称，null 表示整理已关闭。 */
-    private val styleLabel = MutableStateFlow<String?>(null)
+    private val enterLabel = MutableStateFlow("")
+    private val style = MutableStateFlow<Preset?>(null)
+
     private var words: WordList? = null
-    private var loadingWords = false
+    private var engine: PinyinEngine? = null
+    private var loading = mutableSetOf<String>()
     private val typing = EnglishTyping(this, { words })
+    private val pinyin = PinyinInput({ engine }) { type(it) }
+
+    /** 本次删掉的内容，下滑删除键时放回去。 */
+    private val deleted = StringBuilder()
 
     override fun onCreate() {
         super.onCreate()
@@ -90,51 +99,44 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             release = controller::release,
             drag = controller::drag,
             restoreRaw = controller::restoreRaw,
-            undoClear = controller::undoClear,
-            clear = controller::clear,
-            hint = controller::showMessage,
-            type = { currentInputConnection?.commitText(it, 1) },
-            delete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
-            enter = ::enter,
-            english = ::showEnglish,
-            nextStyle = ::nextStyle,
-            switchKeyboard = ::switchBack,
-            hide = { requestHideSelf(0) },
-            openSettings = {
-                startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            },
-        )
-        val englishActions = EnglishActions(
-            letter = typing::letter,
-            alternate = typing::alternate,
-            symbol = typing::symbol,
-            space = typing::space,
-            backspace = typing::backspace,
-            pick = typing::pick,
-            shift = typing::toggleShift,
+            undoClear = ::undoClear,
+            delete = ::deleteOne,
+            clear = ::clearField,
+            restore = ::restoreDeleted,
+            letter = ::letter,
+            alternate = ::alternate,
+            symbol = ::symbol,
+            space = ::space,
+            enter = ::enterKey,
             cursor = ::moveCursor,
+            shift = typing::toggleShift,
             page = { page.value = it },
-            clear = { controller.clear(); typing.refresh() },
-            undoClear = { controller.undoClear(); typing.refresh() },
-            enter = { typing.finishWord(""); enter() },
-            voice = ::showVoice,
-            switchKeyboard = ::switchBack,
+            pickWord = { deleted.clear(); typing.pick(it) },
+            pickCandidate = pinyin::pick,
+            nextMode = ::nextMode,
+            systemPicker = { getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
+            style = ::chooseStyle,
+            openNotes = { open(NotesActivity::class.java) },
+            openSettings = { open(SettingsActivity::class.java) },
             hide = { requestHideSelf(0) },
         )
         return ComposeView(this).apply {
             setContent {
                 VoiceImeTheme {
-                    val state by controller.state.collectAsStateWithLifecycle()
+                    val voice by controller.state.collectAsStateWithLifecycle()
+                    val currentMode by mode.collectAsStateWithLifecycle()
+                    val typingState by typing.state.collectAsStateWithLifecycle()
+                    val pinyinState by pinyin.state.collectAsStateWithLifecycle()
+                    val currentPage by page.collectAsStateWithLifecycle()
                     val label by enterLabel.collectAsStateWithLifecycle()
-                    val showEnglish by english.collectAsStateWithLifecycle()
-                    if (showEnglish) {
-                        val typingState by typing.state.collectAsStateWithLifecycle()
-                        val currentPage by page.collectAsStateWithLifecycle()
-                        EnglishKeyboard(typingState, currentPage, label, state.canUndoClear, englishActions)
-                    } else {
-                        val style by styleLabel.collectAsStateWithLifecycle()
-                        KeyboardScreen(state, label, style, actions)
-                    }
+                    val currentStyle by style.collectAsStateWithLifecycle()
+                    Keyboard(
+                        KeyboardState(
+                            currentMode, voice, typingState, pinyinState, currentPage, label, currentStyle,
+                            hasCustomStyle = Prefs(this@VoiceImeService).customPrompt.isNotBlank(),
+                        ),
+                        actions,
+                    )
                 }
             }
         }
@@ -142,20 +144,12 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onEvaluateFullscreenMode() = false
 
-    // 系统认为接了实体键盘时默认不弹出，记下原因便于排查
-    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
-        val show = super.onShowInputRequested(flags, configChange)
-        val config = resources.configuration
-        Log.i("TypeoffIme", "show=$show flags=$flags keyboard=${config.keyboard} hidden=${config.hardKeyboardHidden}")
-        return show
-    }
-
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         enterLabel.value = labelFor(info)
         styleNavigationBar()
         client.connect()
-        updateStyleLabel()
+        updateStyle()
 
         // 密码、邮箱、网址和数字框直接用英文键盘
         val type = info?.inputType ?: 0
@@ -163,74 +157,26 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE ||
             kind == InputType.TYPE_CLASS_DATETIME
         val literal = isLiteral(type)
-        english.value = numeric || literal || Prefs(this).english
+        show(if (numeric || literal) Mode.ENGLISH else savedMode())
         page.value = if (numeric) Page.NUMBERS else Page.LETTERS
         val suggest = !numeric && !literal
         typing.start(FieldRules(suggest, suggest && type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0))
-        if (english.value) loadWords()
-    }
-
-    private fun isLiteral(type: Int) = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
-        type and InputType.TYPE_MASK_VARIATION in LITERAL_VARIATIONS
-
-    private fun showEnglish() {
-        controller.cancelRecording()
-        Prefs(this).english = true
-        english.value = true
-        page.value = Page.LETTERS
-        typing.updateCaps()
-        typing.refresh()
-        loadWords()
-    }
-
-    private fun showVoice() {
-        Prefs(this).english = false
-        english.value = false
-        updateStyleLabel()
-    }
-
-    private fun loadWords() {
-        if (words != null || loadingWords) return
-        loadingWords = true
-        scope.launch {
-            words = withContext(Dispatchers.IO) { assets.open("en_words.dat").use { WordList.load(it) } }
-            typing.refresh()
-        }
-    }
-
-    private fun updateStyleLabel() {
-        val prefs = Prefs(this)
-        styleLabel.value = if (!prefs.polishEnabled) null else getString(
-            when (prefs.preset) {
-                Preset.MEDIUM -> R.string.style_medium
-                Preset.CUSTOM -> R.string.style_custom
-                else -> R.string.style_light
-            },
-        )
-    }
-
-    /** 在键盘上轮换整理方式；没写自定义提示词时跳过它。 */
-    private fun nextStyle() {
-        val prefs = Prefs(this)
-        val choices = Preset.keyboard.filter { it != Preset.CUSTOM || prefs.customPrompt.isNotBlank() }
-        prefs.preset = choices[(choices.indexOf(prefs.preset) + 1) % choices.size]
-        updateStyleLabel()
-    }
-
-    private fun moveCursor(steps: Int) {
-        val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-        repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        if (!restarting) controller.editorChanged()
+        if (!restarting) {
+            controller.editorChanged()
+            pinyin.clear()
+            deleted.clear()
+        }
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
         controller.cancelRecording()
         controller.editorChanged()
+        pinyin.clear()
     }
 
     override fun onUpdateSelection(
@@ -238,7 +184,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (english.value) typing.refresh()
+        if (mode.value == Mode.ENGLISH) typing.refresh()
         if (candidatesStart >= 0 && (newSelStart < candidatesStart || newSelStart > candidatesEnd)) {
             controller.userMovedCursor()
         }
@@ -252,6 +198,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onWindowHidden() {
         super.onWindowHidden()
         controller.cancelRecording()
+        pinyin.clear()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
     }
 
@@ -261,6 +208,157 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         client.close()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
+    }
+
+    // 键盘切换
+
+    private fun modes() = listOfNotNull(Mode.VOICE, Mode.CHINESE.takeIf { Prefs(this).chineseKeyboard }, Mode.ENGLISH)
+
+    private fun savedMode() =
+        modes().firstOrNull { it.name == Prefs(this).keyboardMode } ?: Mode.VOICE
+
+    private fun nextMode() {
+        controller.cancelRecording()
+        pinyin.finish()
+        val modes = modes()
+        val next = modes[(modes.indexOf(mode.value) + 1) % modes.size]
+        Prefs(this).keyboardMode = next.name
+        show(next)
+        page.value = Page.LETTERS
+    }
+
+    private fun show(next: Mode) {
+        mode.value = next
+        if (next == Mode.ENGLISH) {
+            typing.updateCaps()
+            typing.refresh()
+            load("en", { words != null }) {
+                words = assets.open("en_words.dat").use { WordList.load(it) }
+            }
+        } else if (next == Mode.CHINESE) {
+            load("zh", { engine != null }) {
+                engine = assets.open("pinyin.dat").use { PinyinEngine.load(it) }
+            }
+        }
+    }
+
+    /** 词库在后台加载一次。 */
+    private fun load(name: String, ready: () -> Boolean, work: () -> Unit) {
+        if (ready() || !loading.add(name)) return
+        scope.launch {
+            withContext(Dispatchers.IO) { work() }
+            typing.refresh()
+            pinyin.refresh()
+        }
+    }
+
+    // 整理方式
+
+    private fun updateStyle() {
+        val prefs = Prefs(this)
+        style.value = if (prefs.polishEnabled) prefs.preset else null
+    }
+
+    private fun chooseStyle(preset: Preset?) {
+        val prefs = Prefs(this)
+        prefs.polishEnabled = preset != null
+        if (preset != null) prefs.preset = preset
+        updateStyle()
+    }
+
+    // 打字
+
+    private fun type(text: String) {
+        deleted.clear()
+        currentInputConnection?.commitText(text, 1)
+    }
+
+    private fun letter(letter: String) {
+        deleted.clear()
+        if (mode.value == Mode.CHINESE) pinyin.type(letter) else typing.letter(letter)
+    }
+
+    private fun alternate(symbol: String) {
+        if (mode.value == Mode.CHINESE) {
+            pinyin.backspace()
+            pinyin.punctuation(symbol)
+        } else {
+            typing.alternate(symbol)
+        }
+    }
+
+    private fun symbol(symbol: String) {
+        deleted.clear()
+        when (mode.value) {
+            Mode.CHINESE -> pinyin.punctuation(symbol)
+            Mode.ENGLISH -> typing.symbol(symbol)
+            Mode.VOICE -> type(symbol)
+        }
+    }
+
+    private fun space() {
+        deleted.clear()
+        when (mode.value) {
+            Mode.CHINESE -> pinyin.space()
+            Mode.ENGLISH -> typing.space()
+            Mode.VOICE -> type(" ")
+        }
+    }
+
+    private fun enterKey() {
+        if (mode.value == Mode.CHINESE && pinyin.enter()) return
+        if (mode.value == Mode.ENGLISH) typing.finishWord("")
+        val action = action(currentInputEditorInfo)
+        if (action in EDITOR_ACTIONS) {
+            currentInputConnection?.performEditorAction(action)
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        }
+    }
+
+    private fun deleteOne() {
+        if (mode.value == Mode.CHINESE && pinyin.backspace()) return
+        val connection = currentInputConnection ?: return
+        val selected = connection.getSelectedText(0)?.toString().orEmpty()
+        val before = connection.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        deleted.insert(
+            0,
+            when {
+                selected.isNotEmpty() -> selected
+                before.length == 2 && before[1].isLowSurrogate() -> before
+                else -> before.takeLast(1)
+            },
+        )
+        if (mode.value == Mode.ENGLISH) typing.backspace() else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    private fun clearField() {
+        pinyin.clear()
+        deleted.clear()
+        controller.clear()
+        typing.refresh()
+    }
+
+    private fun undoClear() {
+        controller.undoClear()
+        typing.refresh()
+    }
+
+    /** 下滑撤回：先找回清空的内容，否则放回刚才删掉的字。 */
+    private fun restoreDeleted() {
+        if (controller.state.value.canUndoClear) {
+            undoClear()
+        } else if (deleted.isNotEmpty()) {
+            currentInputConnection?.commitText(deleted.toString(), 1)
+            deleted.clear()
+            typing.refresh()
+        }
+    }
+
+    private fun moveCursor(steps: Int) {
+        pinyin.finish()
+        val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
     }
 
     // TextEditor
@@ -322,9 +420,12 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         return (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
     }
 
-    // 按键
+    // 语音
 
     private fun press() {
+        pinyin.finish()
+        deleted.clear()
+        if (controller.state.value.phase != Phase.IDLE) return
         when {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 controller.showMessage(getString(R.string.voice_need_permission))
@@ -341,6 +442,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         if (type != 0 && (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT || isLiteral(type))) return null
         return PolishRequest(prefs.preset, prefs.customPrompt)
     }
+
+    private fun isLiteral(type: Int) = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+        type and InputType.TYPE_MASK_VARIATION in LITERAL_VARIATIONS
 
     private fun action(info: EditorInfo?): Int {
         val options = info?.imeOptions ?: return EditorInfo.IME_ACTION_NONE
@@ -359,19 +463,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         },
     )
 
-    private fun enter() {
-        val action = action(currentInputEditorInfo)
-        if (action in EDITOR_ACTIONS) {
-            currentInputConnection?.performEditorAction(action)
-        } else {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-        }
-    }
-
-    private fun switchBack() {
-        if (!switchToPreviousInputMethod()) {
-            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-        }
+    private fun open(activity: Class<*>) {
+        startActivity(Intent(this, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** 让系统导航栏和键盘背景连成一体。 */
