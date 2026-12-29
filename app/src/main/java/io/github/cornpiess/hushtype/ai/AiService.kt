@@ -142,17 +142,23 @@ class AiService : Service() {
         }
         send(reply, Protocol.RAW, id, raw)
         var result = raw
-        if (wantsPolish && PolishGuard.shouldPolish(raw)) {
-            try {
-                llmLock.withLock {
-                    withContext(llmDispatcher) {
-                        polish.load()
-                        result = polish.polish(raw)
+        if (wantsPolish) {
+            val cleaned = TextCleaner.clean(raw)
+            result = cleaned
+            if (PolishGuard.shouldPolish(cleaned)) {
+                try {
+                    llmLock.withLock {
+                        withContext(llmDispatcher) {
+                            polish.load()
+                            result = polish.polish(cleaned)
+                        }
                     }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Polish failed", e)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Polish failed", e)
             }
+            // 整段只有语气词时保留原话
+            result = TextCleaner.format(result).ifEmpty { raw }
         }
         send(reply, Protocol.FINAL, id, result)
     }

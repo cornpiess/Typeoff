@@ -69,8 +69,10 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             press = ::press,
             release = controller::release,
             drag = controller::drag,
-            undo = controller::undo,
+            restoreRaw = controller::restoreRaw,
+            undoClear = controller::undoClear,
             clear = controller::clear,
+            hint = controller::showMessage,
             type = { currentInputConnection?.commitText(it, 1) },
             delete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
             enter = ::enter,
@@ -203,7 +205,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     private fun shouldPolish(): Boolean {
-        if (!Prefs(this).polishEnabled || !ModelStore.activePolish(this).exists()) return false
+        if (!Prefs(this).polishEnabled) return false
         // 网址、邮箱、密码框不做整理
         val type = currentInputEditorInfo?.inputType ?: return true
         if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false

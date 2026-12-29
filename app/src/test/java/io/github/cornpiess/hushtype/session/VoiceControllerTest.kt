@@ -12,7 +12,8 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -81,7 +82,7 @@ class VoiceControllerTest {
         assertEquals("嗯你好", editor.text)
         client.listener(AiEvent.Final(1, "你好。"))
         assertEquals("你好。", editor.text)
-        controller.undo()
+        controller.restoreRaw()
         assertEquals("嗯你好", editor.text)
     }
 
@@ -123,7 +124,7 @@ class VoiceControllerTest {
         controller.editorChanged()
         client.listener(AiEvent.Final(1, "你好"))
         assertEquals("", editor.text)
-        assertNull(controller.state.value.undoLabel)
+        assertFalse(controller.state.value.canRestoreRaw)
     }
 
     @Test
@@ -132,7 +133,9 @@ class VoiceControllerTest {
         editor.committed = "草稿"
         controller.clear()
         assertEquals("", editor.text)
-        controller.undo()
+        assertTrue(controller.state.value.canUndoClear)
+        assertFalse(controller.state.value.canRestoreRaw)
+        controller.undoClear()
         assertEquals("草稿", editor.text)
     }
 }

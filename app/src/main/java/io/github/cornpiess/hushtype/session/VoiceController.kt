@@ -18,8 +18,9 @@ enum class Phase { IDLE, RECORDING, PROCESSING }
 data class VoiceUiState(
     val phase: Phase = Phase.IDLE,
     val message: String = HINT_IDLE,
-    /** 非空时显示撤销按钮 */
-    val undoLabel: String? = null,
+    /** 刚上屏的是整理后的文字，可以换回原话 */
+    val canRestoreRaw: Boolean = false,
+    val canUndoClear: Boolean = false,
 )
 
 const val HINT_IDLE = "按住说话，上滑取消"
@@ -56,15 +57,12 @@ class VoiceController(
         var raw: String? = null
     }
 
-    private sealed interface Undo {
-        data class Polish(val text: String, val raw: String) : Undo
-        data class Clear(val text: String) : Undo
-    }
 
     private var take: Take? = null
     private var lastId = 0
     private var editorGeneration = 0
-    private var undoable: Undo? = null
+    private var polished: Pair<String, String>? = null // 已上屏文本 to 识别原文
+    private var cleared: String? = null
     private var timeout: Job? = null
 
     init {
@@ -77,7 +75,7 @@ class VoiceController(
             showMessage("正在启动，请稍后再试")
             return
         }
-        setUndo(null)
+        forgetUndo()
         val current = Take(++lastId, editorGeneration, clock(), polish)
         take = current
         setPhase(Phase.RECORDING, HINT_RECORDING)
@@ -121,7 +119,7 @@ class VoiceController(
 
     fun editorChanged() {
         editorGeneration++
-        setUndo(null)
+        forgetUndo()
     }
 
     /** 用户把光标移出了正在输入的内容：保留已识别文字，放弃后续替换。 */
@@ -136,17 +134,26 @@ class VoiceController(
 
     fun clear() {
         if (state.value.phase != Phase.IDLE) return
-        val cleared = editor.clearAll()
-        if (cleared.isNotEmpty()) setUndo(Undo.Clear(cleared))
+        val text = editor.clearAll()
+        if (text.isEmpty()) return
+        polished = null
+        cleared = text
+        publishUndo()
     }
 
-    fun undo() {
-        when (val action = undoable) {
-            is Undo.Polish -> editor.replaceBeforeCursor(action.text, action.raw)
-            is Undo.Clear -> editor.commit(action.text)
-            null -> return
-        }
-        setUndo(null)
+    fun undoClear() {
+        val text = cleared ?: return
+        if (state.value.phase != Phase.IDLE) return
+        editor.commit(text)
+        cleared = null
+        publishUndo()
+    }
+
+    fun restoreRaw() {
+        val (text, raw) = polished ?: return
+        editor.replaceBeforeCursor(text, raw)
+        polished = null
+        publishUndo()
     }
 
     fun showMessage(message: String) = mutableState.update { it.copy(message = message) }
@@ -204,19 +211,22 @@ class VoiceController(
         } else {
             editor.commit(text)
             val raw = current.raw ?: text
-            if (text != raw) setUndo(Undo.Polish(text, raw))
+            if (text != raw) {
+                polished = text to raw
+                publishUndo()
+            }
             setPhase(Phase.IDLE, error ?: HINT_IDLE)
         }
     }
 
-    private fun setUndo(undo: Undo?) {
-        undoable = undo
-        val label = when (undo) {
-            is Undo.Polish -> "撤销整理"
-            is Undo.Clear -> "撤销清空"
-            null -> null
-        }
-        mutableState.update { it.copy(undoLabel = label) }
+    private fun forgetUndo() {
+        polished = null
+        cleared = null
+        publishUndo()
+    }
+
+    private fun publishUndo() = mutableState.update {
+        it.copy(canRestoreRaw = polished != null, canUndoClear = cleared != null)
     }
 
     private fun setPhase(phase: Phase, message: String) =

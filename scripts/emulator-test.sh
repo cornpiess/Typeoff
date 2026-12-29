@@ -67,6 +67,8 @@ test -n "$(locate '下载模型  ✓')"
 
 adb shell ime enable $ime
 adb shell ime set $ime
+# 模拟器带电脑键盘，按手机的情况允许弹出屏幕键盘
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
 sleep 4
 # 确认当前输入法确实是本应用，否则后面的截图测的是系统键盘
@@ -90,7 +92,7 @@ shot 4-keyboard-light
 keyboard_shown
 
 # uiautomator 看不到键盘窗口，按布局推算按钮位置（pixel_6：1080x2400，420dpi）
-talk="540 2006"
+talk="540 1870"
 adb shell input swipe $talk $talk 4000 &
 sleep 2
 shot 5-recording
