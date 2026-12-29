@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// 版本号带构建序号和日期，例如 0.4.31 (2026-12-29)
+val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+val buildDate = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+
 android {
     namespace = "io.github.cornpiess.typeoff"
     // Android 17 的最新小版本；当前 Compose 要求至少 37.1
@@ -14,8 +18,8 @@ android {
         applicationId = "io.github.cornpiess.typeoff"
         minSdk = 36
         targetSdk = 37
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.3.0"
+        versionCode = buildNumber
+        versionName = "0.4.$buildNumber ($buildDate)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只发布 64 位；x86_64 仅用于 CI 模拟器测试
         ndk {
@@ -25,6 +29,7 @@ android {
     }
 
     buildFeatures { compose = true }
+    androidResources { generateLocaleConfig = true }
 
     // 固定签名来自 CI 的 Secrets；没有时退回调试签名
     val keystore = System.getenv("KEYSTORE_FILE")?.let(::file)?.takeIf { it.exists() }

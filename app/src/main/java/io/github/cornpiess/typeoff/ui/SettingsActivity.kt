@@ -24,18 +24,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.RadioButton
-import androidx.compose.ui.semantics.Role
-import io.github.cornpiess.typeoff.ai.Preset
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,18 +52,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.cornpiess.typeoff.R
+import io.github.cornpiess.typeoff.ai.Preset
 import io.github.cornpiess.typeoff.download.DownloadCenter
+import io.github.cornpiess.typeoff.download.DownloadState
+import io.github.cornpiess.typeoff.model.AsrModel
+import io.github.cornpiess.typeoff.model.LlmChoice
 import io.github.cornpiess.typeoff.model.ModelCatalog
+import io.github.cornpiess.typeoff.model.ModelFile
 import io.github.cornpiess.typeoff.model.ModelStore
 import io.github.cornpiess.typeoff.settings.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 首次打开时是引导页，完成后就是设置页。 */
+/** 设置页：未完成时在最上面显示引导步骤。 */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +82,6 @@ private data class Status(
     val microphone: Boolean,
     val asr: Boolean,
     val polish: Boolean,
-    val custom: Boolean,
     val enabled: Boolean,
     val selected: Boolean,
 )
@@ -87,25 +90,28 @@ private fun status(context: Context) = Status(
     microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
     asr = ModelStore.isAsrReady(context),
     polish = ModelStore.activePolish(context).exists(),
-    custom = ModelStore.customPolish(context).exists(),
     enabled = context.getSystemService(InputMethodManager::class.java)
         .enabledInputMethodList.any { it.packageName == context.packageName },
     selected = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         ?.startsWith(context.packageName + "/") == true,
 )
 
+private fun Context.download(models: List<ModelFile>) = DownloadCenter.start(models, ModelStore.root(this))
+
 @Composable
 private fun SettingsScreen() {
-    val context = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val app = context.applicationContext
     val download by DownloadCenter.state.collectAsStateWithLifecycle()
     val focused = LocalWindowInfo.current.isWindowFocused
     var revision by remember { mutableIntStateOf(0) }
     // 从系统设置返回、输入法选择框关闭、下载结束时重新检查
-    val status = remember(focused, revision, download.running) { status(context) }
-    val prefs = remember { Prefs(context) }
+    val status = remember(focused, revision, download.running) { status(app) }
+    val prefs = remember { Prefs(app) }
     var polishEnabled by remember { mutableStateOf(prefs.polishEnabled) }
     var withPolish by rememberSaveable { mutableStateOf(prefs.recommendsPolish) }
     var trial by rememberSaveable { mutableStateOf("") }
+    val changed = { revision++; Unit }
 
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
     val complete = status.microphone && status.asr && status.enabled && status.selected
@@ -120,95 +126,139 @@ private fun SettingsScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-            Text(
-                if (complete) "已经可以使用了。" else "按下面 4 步完成设置。语音和文字只在本机处理。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Hint(stringResource(if (complete) R.string.setup_done else R.string.setup_intro))
 
-            Step("1. 麦克风权限", status.microphone, "只在按住说话时录音，录音不保存。") {
-                Button(onClick = { microphone.launch(Manifest.permission.RECORD_AUDIO) }) { Text("授予权限") }
-            }
-
-            val modelsDone = status.asr && (!withPolish || status.polish)
-            Step("2. 下载模型", modelsDone, "建议使用 Wi‑Fi。语音识别约 270MB，文字整理约 490MB。") {
-                if (download.running) {
-                    LinearProgressIndicator(
-                        progress = { download.done.toFloat() / download.total },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("${download.done / 1_000_000} / ${download.total / 1_000_000} MB，请保持应用打开")
-                    TextButton(onClick = DownloadCenter::cancel) { Text("暂停") }
-                } else {
-                    download.error?.let { Text("下载失败：$it", color = MaterialTheme.colorScheme.error) }
-                    Toggle("同时下载整理模型", withPolish) { withPolish = it }
-                    if (!prefs.recommendsPolish) Text("本机内存较小，建议只下载语音识别模型。")
+            if (!complete) {
+                Step(stringResource(R.string.step_mic), status.microphone, stringResource(R.string.step_mic_hint)) {
+                    Button(onClick = { microphone.launch(Manifest.permission.RECORD_AUDIO) }) {
+                        Text(stringResource(R.string.grant))
+                    }
+                }
+                val modelsDone = status.asr && (!withPolish || status.polish)
+                Step(stringResource(R.string.step_models), modelsDone, stringResource(R.string.step_models_hint)) {
+                    if (download.running) {
+                        Progress(download)
+                        TextButton(onClick = DownloadCenter::cancel) { Text(stringResource(R.string.pause)) }
+                    } else {
+                        download.error?.let { Failure(it) }
+                        Toggle(stringResource(R.string.also_text_model), withPolish) { withPolish = it }
+                        if (!prefs.recommendsPolish) Hint(stringResource(R.string.low_memory))
+                        Button(
+                            onClick = {
+                                if (withPolish) {
+                                    prefs.polishEnabled = true
+                                    polishEnabled = true
+                                }
+                                val speech = ModelStore.selectedAsr(app).files + ModelCatalog.speaker
+                                app.download(speech + listOfNotNull(ModelCatalog.polish.takeIf { withPolish }))
+                            },
+                        ) { Text(stringResource(R.string.start_download)) }
+                    }
+                }
+                Step(stringResource(R.string.step_enable), status.enabled, stringResource(R.string.step_enable_hint)) {
                     Button(
                         onClick = {
-                            if (withPolish) {
-                                prefs.polishEnabled = true
-                                polishEnabled = true
-                            }
-                            val models = ModelCatalog.asr + ModelCatalog.speaker + listOfNotNull(ModelCatalog.polish.takeIf { withPolish })
-                            DownloadCenter.start(models, ModelStore.root(context))
+                            app.startActivity(
+                                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
                         },
-                    ) { Text("开始下载") }
+                    ) { Text(stringResource(R.string.open_settings)) }
+                }
+                Step(stringResource(R.string.step_switch), status.selected, stringResource(R.string.step_switch_hint)) {
+                    Button(onClick = { app.getSystemService(InputMethodManager::class.java).showInputMethodPicker() }) {
+                        Text(stringResource(R.string.choose_keyboard))
+                    }
                 }
             }
 
-            Step("3. 启用输入法", status.enabled, "在系统设置里打开本应用的开关。系统的安全提示是所有第三方输入法都有的。") {
-                Button(
-                    onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    },
-                ) { Text("打开系统设置") }
-            }
-
-            Step("4. 切换到本输入法", status.selected, "以后在任意输入框点键盘切换图标，也能切换。") {
-                Button(onClick = { context.getSystemService(InputMethodManager::class.java).showInputMethodPicker() }) {
-                    Text("选择输入法")
-                }
-            }
-
-            Text("试一试", style = MaterialTheme.typography.titleMedium)
+            Heading(stringResource(R.string.try_it))
             OutlinedTextField(
                 value = trial,
                 onValueChange = { trial = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("点这里弹出键盘") },
+                placeholder = { Text(stringResource(R.string.try_hint)) },
                 minLines = 3,
             )
 
-            Text("设置", style = MaterialTheme.typography.titleMedium)
-            Toggle("松手后整理文字", polishEnabled) {
-                prefs.polishEnabled = it
-                polishEnabled = it
+            Heading(stringResource(R.string.section_voice))
+            Section {
+                Toggle(stringResource(R.string.polish_on_release), polishEnabled) {
+                    prefs.polishEnabled = it
+                    polishEnabled = it
+                }
+                if (polishEnabled) StyleSettings(prefs)
             }
-            if (polishEnabled) StyleSettings(prefs)
-            ModelSettings(context, status.custom, revision) { revision++ }
 
-            Text("关于", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "联网只用于下载模型。语音识别：SenseVoice（FunASR 模型协议）；" +
-                    "文字整理：Qwen3.5（Apache-2.0）；英文词表：AOSP LatinIME（Apache-2.0）。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Heading(stringResource(R.string.section_asr))
+            Section { AsrSettings(app, download, revision, changed) }
+
+            Heading(stringResource(R.string.section_llm))
+            Section { LlmSettings(app, download, revision, changed) }
+
+            Heading(stringResource(R.string.section_speaker))
+            Section {
+                Hint(stringResource(R.string.speaker_hint))
+                val ready = remember(revision, download.running) {
+                    ModelCatalog.speaker.all { ModelStore.isReady(app, it) }
+                }
+                if (ready) {
+                    Text(stringResource(R.string.installed), style = MaterialTheme.typography.labelLarge)
+                } else {
+                    TextButton(onClick = { app.download(ModelCatalog.speaker) }, enabled = !download.running) {
+                        Text(stringResource(R.string.download))
+                    }
+                }
+            }
+            if (download.running && complete) Progress(download)
+            if (complete) download.error?.let { Failure(it) }
+
+            Heading(stringResource(R.string.section_about))
+            Hint(stringResource(R.string.about_text))
+            val version = remember { app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty() }
+            Hint(stringResource(R.string.version, version))
             val uri = LocalUriHandler.current
-            TextButton(onClick = { uri.openUri("https://github.com/cornpiess/Typeoff") }) { Text("查看源代码") }
+            TextButton(onClick = { uri.openUri("https://github.com/cornpiess/Typeoff") }) {
+                Text(stringResource(R.string.source_code))
+            }
         }
     }
 }
 
 @Composable
-private fun Step(title: String, done: Boolean, detail: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Heading(text: String) =
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun Failure(error: String) =
+    Text(stringResource(R.string.download_failed, error), color = MaterialTheme.colorScheme.error)
+
+@Composable
+private fun Progress(download: DownloadState) {
+    LinearProgressIndicator(
+        progress = { download.done.toFloat() / download.total.coerceAtLeast(1) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(stringResource(R.string.keep_open, (download.done / 1_000_000).toInt(), (download.total / 1_000_000).toInt()))
+}
+
+@Composable
+private fun Section(content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (done) "$title  ✓ 已完成" else title, style = MaterialTheme.typography.titleMedium)
-            if (!done) {
-                Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                content()
-            }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun Step(title: String, done: Boolean, detail: String, content: @Composable ColumnScope.() -> Unit) {
+    Section {
+        Text(if (done) stringResource(R.string.step_done, title) else title, style = MaterialTheme.typography.titleMedium)
+        if (!done) {
+            Hint(detail)
+            content()
         }
     }
 }
@@ -221,134 +271,162 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
     }
 }
 
+/** 单选行：右侧可以放下载、删除等操作。 */
 @Composable
-private fun ModelSettings(context: Context, custom: Boolean, revision: Int, changed: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var importing by remember(revision) { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importing = true
-            scope.launch {
-                context.toast(withContext(Dispatchers.IO) { importModel(context, uri) })
-                importing = false
-                changed()
+private fun Option(
+    title: String,
+    detail: String,
+    selected: Boolean,
+    enabled: Boolean,
+    select: () -> Unit,
+    action: @Composable () -> Unit = {},
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = select)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(title)
+                Hint(detail)
             }
         }
-    }
-    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
-        Text(if (importing) "正在导入…" else "导入其他整理模型（.litertlm）")
-    }
-    EnhancedModel(context, changed)
-    if (custom) {
-        OutlinedButton(onClick = { ModelStore.customPolish(context).delete(); changed() }) {
-            Text("移除导入的模型，恢复默认")
-        }
-    }
-    TextButton(
-        onClick = {
-            DownloadCenter.cancel()
-            ModelStore.deleteAll(context)
-            changed()
-        },
-    ) { Text("删除所有模型") }
-}
-
-@Composable
-private fun EnhancedModel(context: Context, changed: () -> Unit) {
-    val download by DownloadCenter.state.collectAsStateWithLifecycle()
-    val file = ModelStore.file(context, ModelCatalog.enhanced)
-    when {
-        ModelStore.isReady(context, ModelCatalog.enhanced) -> {
-            Text("正在使用增强整理模型（Qwen3.5-2B）")
-            OutlinedButton(onClick = { file.delete(); changed() }) { Text("删除增强模型，换回默认") }
-        }
-        download.running -> {
-            LinearProgressIndicator(
-                progress = { download.done.toFloat() / download.total },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text("${download.done / 1_000_000} / ${download.total / 1_000_000} MB，请保持应用打开")
-        }
-        else -> {
-            download.error?.let { Text("下载失败：$it", color = MaterialTheme.colorScheme.error) }
-            OutlinedButton(
-                onClick = { DownloadCenter.start(listOf(ModelCatalog.enhanced), ModelStore.root(context)) },
-            ) { Text("下载增强整理模型（约 2GB）") }
-            Text(
-                "去口头禅、纠错别字明显更好。建议 12GB 内存以上的手机。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        action()
     }
 }
-
-private const val EXAMPLE_PROMPT =
-    "把我说的话整理成适合发给同事的消息：语气礼貌简洁，去掉口头禅，保留所有事实。不要回答问题。"
 
 @Composable
 private fun StyleSettings(prefs: Prefs) {
     var preset by remember { mutableStateOf(prefs.preset) }
     var prompt by remember { mutableStateOf(prefs.customPrompt) }
+    val example = stringResource(R.string.prompt_example)
     fun save(value: String) {
         prompt = value.take(600)
         prefs.customPrompt = prompt
     }
-    Column {
-        Text("整理方式")
-        Preset.keyboard.forEach { option ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .selectable(selected = preset == option, role = Role.RadioButton) {
-                        preset = option
-                        prefs.preset = option
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = preset == option, onClick = null)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(option.label)
-                    Text(
-                        when (option) {
-                            Preset.LIGHT -> "补标点、去语气词、按改口保留最后说法，基本不改你的话。"
-                            Preset.MEDIUM -> "改写得更通顺简洁，偶尔会改错；配合增强模型效果更好。"
-                            Preset.CUSTOM -> "按你写的提示词处理。"
-                            Preset.NOTE -> ""
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    HorizontalDivider()
+    Text(stringResource(R.string.style_title), style = MaterialTheme.typography.labelLarge)
+    Preset.keyboard.forEach { option ->
+        val (title, detail) = when (option) {
+            Preset.MEDIUM -> R.string.style_medium to R.string.style_medium_hint
+            Preset.CUSTOM -> R.string.style_custom to R.string.style_custom_hint
+            else -> R.string.style_light to R.string.style_light_hint
+        }
+        Option(stringResource(title), stringResource(detail), preset == option, true, select = {
+            preset = option
+            prefs.preset = option
+        })
+    }
+    if (preset == Preset.CUSTOM) {
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = ::save,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.prompt_label)) },
+            minLines = 4,
+        )
+        TextButton(onClick = { save(example) }) { Text(stringResource(R.string.prompt_example_button)) }
+        Hint(stringResource(R.string.prompt_note))
+    }
+}
+
+@Composable
+private fun AsrSettings(context: Context, download: DownloadState, revision: Int, changed: () -> Unit) {
+    val selected = remember(revision) { ModelStore.selectedAsr(context) }
+    AsrModel.entries.forEach { model ->
+        val ready = remember(revision, download.running) { ModelStore.isReady(context, model) }
+        val (title, detail) = when (model) {
+            AsrModel.SENSEVOICE -> R.string.asr_sensevoice to R.string.asr_sensevoice_hint
+            AsrModel.XASR -> R.string.asr_xasr to R.string.asr_xasr_hint
+            AsrModel.QWEN3 -> R.string.asr_qwen to R.string.asr_qwen_hint
+        }
+        val size = stringResource(R.string.size_mb, (model.size / 1_000_000).toInt())
+        Option(
+            stringResource(title), stringResource(detail) + " · " + size, selected == model, ready,
+            select = {
+                ModelStore.selectAsr(context, model)
+                changed()
+            },
+        ) {
+            if (!ready) {
+                TextButton(onClick = { context.download(model.files) }, enabled = !download.running) {
+                    Text(stringResource(R.string.download))
+                }
+            } else if (selected != model) {
+                TextButton(onClick = { ModelStore.deleteAsr(context, model); changed() }) {
+                    Text(stringResource(R.string.remove))
                 }
             }
         }
-        if (preset == Preset.CUSTOM) {
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = ::save,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("提示词") },
-                minLines = 4,
-            )
-            TextButton(onClick = { save(EXAMPLE_PROMPT) }) { Text("填入示例") }
-            Text(
-                "自定义结果不做输出校验，不满意时用键盘上的“恢复原话”。默认的小模型可能听不懂复杂要求。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    }
+}
+
+@Composable
+private fun LlmSettings(context: Context, download: DownloadState, revision: Int, changed: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+    val selected = remember(revision) { ModelStore.selectedLlm(context) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = true
+            scope.launch {
+                val message = withContext(Dispatchers.IO) { importModel(context, uri) }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                importing = false
+                changed()
+            }
         }
+    }
+    LlmChoice.entries.forEach { choice ->
+        val file = ModelStore.llmFile(context, choice)
+        val ready = remember(revision, download.running) { file.exists() }
+        if (choice == LlmChoice.CUSTOM && !ready) return@forEach
+        val (title, detail) = when (choice) {
+            LlmChoice.DEFAULT -> R.string.llm_default to R.string.llm_default_hint
+            LlmChoice.ENHANCED -> R.string.llm_enhanced to R.string.llm_enhanced_hint
+            LlmChoice.CUSTOM -> R.string.llm_custom to R.string.llm_custom_hint
+        }
+        val model = when (choice) {
+            LlmChoice.DEFAULT -> ModelCatalog.polish
+            LlmChoice.ENHANCED -> ModelCatalog.enhanced
+            LlmChoice.CUSTOM -> null
+        }
+        val size = model?.let { " · " + stringResource(R.string.size_mb, (it.size / 1_000_000).toInt()) }.orEmpty()
+        Option(
+            stringResource(title), stringResource(detail) + size, selected == choice && ready, ready,
+            select = {
+                ModelStore.selectLlm(context, choice)
+                changed()
+            },
+        ) {
+            if (!ready && model != null) {
+                TextButton(onClick = { context.download(listOf(model)) }, enabled = !download.running) {
+                    Text(stringResource(R.string.download))
+                }
+            } else if (ready && selected != choice) {
+                TextButton(onClick = { file.delete(); changed() }) { Text(stringResource(R.string.remove)) }
+            }
+        }
+    }
+    TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
+        Text(stringResource(if (importing) R.string.importing else R.string.import_model))
     }
 }
 
 private fun importModel(context: Context, uri: Uri): String {
-    val result = runCatching {
-        val name = context.contentResolver
-            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        require(name?.endsWith(".litertlm") == true) { "只支持 .litertlm 格式" }
+    val name = context.contentResolver
+        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    if (name?.endsWith(".litertlm") != true) return context.getString(R.string.import_wrong_format)
+    return try {
         ModelStore.importPolishModel(context, uri)
+        ModelStore.selectLlm(context, LlmChoice.CUSTOM)
+        context.getString(R.string.import_done)
+    } catch (e: Exception) {
+        context.getString(R.string.import_failed, e.message.orEmpty())
     }
-    return if (result.isSuccess) "导入完成" else "导入失败：${result.exceptionOrNull()?.message}"
 }
-
-private fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

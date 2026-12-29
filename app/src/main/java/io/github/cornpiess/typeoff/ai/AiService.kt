@@ -11,8 +11,11 @@ import android.os.Messenger
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
+import io.github.cornpiess.typeoff.R
 import io.github.cornpiess.typeoff.audio.SAMPLE_RATE
 import io.github.cornpiess.typeoff.audio.isSilent
+import io.github.cornpiess.typeoff.model.LlmChoice
+import io.github.cornpiess.typeoff.model.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,7 +75,10 @@ class AiService : Service() {
                 val text = msg.data.getString(Protocol.KEY_TEXT).orEmpty()
                 val request = PolishRequest(Preset.valueOf(msg.data.getString(Protocol.KEY_PRESET) ?: Preset.NOTE.name))
                 main.removeCallbacks(unload)
-                scope.launch { send(reply, Protocol.FINAL, id, TextCleaner.plain(runModel(text, request))) }
+                scope.launch {
+                    val result = if (request.preset == Preset.NOTE) organize(text) else TextCleaner.plain(runModel(text, request))
+                    send(reply, Protocol.FINAL, id, result)
+                }
                 scheduleUnload()
             }
             Protocol.CANCEL -> if (id == session) {
@@ -135,13 +141,15 @@ class AiService : Service() {
             hub.recognize { it.transcribe(samples, SAMPLE_RATE) }
         } catch (e: Exception) {
             Log.e(TAG, "ASR failed", e)
-            send(reply, Protocol.ERROR, id, "识别失败")
+            send(reply, Protocol.ERROR, id, getString(R.string.voice_failed))
             return
         }
         send(reply, Protocol.RAW, id, raw)
         var result = raw
         if (request != null && raw.isNotEmpty()) {
-            result = if (request.preset == Preset.CUSTOM || request.preset == Preset.NOTE) {
+            result = if (request.preset == Preset.NOTE) {
+                organize(raw)
+            } else if (request.preset == Preset.CUSTOM) {
                 // 自定义提示词完全按用户的意思来，不做规则清理
                 TextCleaner.plain(runModel(raw, request))
             } else {
@@ -151,6 +159,23 @@ class AiService : Service() {
             }.ifBlank { raw } // 整段只有语气词时保留原话
         }
         send(reply, Protocol.FINAL, id, result)
+    }
+
+    /** 出错时返回输入本身。 */
+    /**
+     * 笔记整理。小模型做结构化会编内容，所以默认模型只让它校对，分行按规则做；
+     * 较大的模型可以直接整理，但结果仍要通过忠实度检查。
+     */
+    private suspend fun organize(raw: String): String {
+        val cleaned = TextCleaner.clean(raw).ifBlank { raw }
+        val request = PolishRequest(Preset.NOTE)
+        if (ModelStore.selectedLlm(this) != LlmChoice.DEFAULT) {
+            val result = TextCleaner.plain(runModel(cleaned, request))
+            return if (result != cleaned && PolishGuard.faithful(cleaned, result)) result else TextCleaner.outline(cleaned)
+        }
+        val checked =
+            if (PolishGuard.shouldPolish(cleaned)) runModel(cleaned, PolishRequest(Preset.LIGHT)) else cleaned
+        return TextCleaner.outline(checked)
     }
 
     /** 出错时返回输入本身。 */

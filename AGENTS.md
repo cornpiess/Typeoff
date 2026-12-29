@@ -1,6 +1,6 @@
 # 给 AI 编程代理的说明
 
-项目：Typeoff，完全本地运行的安卓语音输入法。先读 `产品与技术方案.md`。
+项目：Typeoff，完全本地运行的安卓语音输入法。界面支持英文和简体中文。早期设计见 `docs/design-zh.md`。
 
 ## 硬性约束
 
@@ -25,10 +25,12 @@
 
 ## 构建与测试
 
+界面文字放 `res/values` 和 `res/values-zh`，两边都要加。版本号带构建序号和日期，主分支每次通过都发布一个 Release。
+
 仓库不含 Gradle wrapper，由 GitHub Actions 安装 Gradle 9.9.4。所有者本地没有 Android 开发环境，
 每次改动后必须确认 Actions 通过：
 
-- `build`：单元测试、发布包、权限检查、64 位与 16KB 页检查；主分支发布到 Releases 的 `nightly`。
+- `build`：单元测试、发布包、权限检查、64 位与 16KB 页检查；主分支发布到 Releases。
 - `device-test`：模拟器上下载模型并运行识别和整理，再用发布包走引导流程并截图（看 `screenshots` 产物）。
 
 签名密钥在仓库 Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`），不要更换，否则用户无法覆盖安装。
@@ -36,8 +38,10 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 
 ## 模型与提示词
 
-- 识别：SenseVoice-Small int8。整理：Qwen3.5-0.8B mixed48。清单和校验值在 `model/ModelCatalog.kt`。
-- 整理提示词和示例在 `ai/LiteRtPolishEngine.kt`。这个小模型会回答问题、执行指令、吞内容，
+- 识别可选 SenseVoice（默认）、X-ASR、Qwen3-ASR（`model/ModelCatalog.kt` 的 `AsrModel`，加载代码在 `ai/SherpaAsrEngine.kt`）。
+  选择写在 `filesDir/asr-model`、`llm-model`，不用 SharedPreferences（跨进程读不到更新）。
+- 整理默认 Qwen3.5-0.8B mixed48。提示词在 `ai/Prompts.kt`，按内容是否含汉字选中文或英文版。
+- 这个小模型会回答问题、执行指令、吞内容，
   `ai/PolishGuard.kt` 是兜底。改提示词或换模型前，用同一批句子回归（含问句、指令句、长句、改口）。
 - 可选增强整理模型 Qwen3.5-2B（约 2GB），用 `THOROUGH` 提示词和较宽的校验；电脑实测明显好于 0.8B。
 - 整理模型优先 GPU，失败退回 CPU（`LiteRtPolishEngine` 的标记文件机制）。GPU 速度未在所有者手机上验证。
@@ -61,7 +65,8 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 - 不自动摘要。用户点“校对错别字”才用整理模型，用户会把文字复制给更强的模型。
 - 电脑模拟实测（2026-12-29）：远场、混响、噪声是识别差的主因；降噪（GTCRN、DPDFNet）反而更差，Paraformer 不如 SenseVoice，FireRedASR2 慢 8 倍且无稳定优势。
 - 首页按钮：点按录会议，长按口述一条笔记。笔记分 `RECORDING` 和 `MEMO` 两类；`MEMO` 是可编辑的长文本。
-- 口述笔记默认用 `Preset.NOTE` 分标题和要点（纯文本）。0.8B 实测会漏内容或编造，原话必须能找回。
+- 笔记整理：0.8B 做结构化实测会编内容，所以默认模型只校对，分行由 `TextCleaner.outline` 按规则做；
+  更大的模型可直接整理，但必须通过 `PolishGuard.faithful`。原话必须能找回。
 - 参考过的同类开源项目：Summarised、Andrecord、MeetingMins（只参考做法，没有复制代码）。
 
 ## 待办（按优先级）
@@ -71,6 +76,6 @@ sherpa-onnx 由 `scripts/fetch-deps.sh` 下载，升级时同步改版本和 SHA
 3. 长语音按停顿分段（VAD），避免边说边识别越来越慢。
 4. 整理模型的中文微调。
 5. 界面：声波、无障碍；设置里支持手动导入识别模型。
-6. 补开源许可证（等所有者确认，建议 Apache-2.0）。
+6. 真机验证可选识别模型的速度和内存。
 
 需要真机才能确认的结果不要声称已验证，请写清楚让所有者测试的步骤。

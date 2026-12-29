@@ -1,5 +1,7 @@
 package io.github.cornpiess.typeoff.ime
 
+import io.github.cornpiess.typeoff.R
+import io.github.cornpiess.typeoff.session.voiceStrings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -61,7 +63,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: RemoteAiClient
     private lateinit var controller: VoiceController
-    private val enterLabel = MutableStateFlow("换行")
+    private val enterLabel = MutableStateFlow("")
     private val english = MutableStateFlow(false)
     private val page = MutableStateFlow(Page.LETTERS)
     /** 整理方式的名称，null 表示整理已关闭。 */
@@ -75,7 +77,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         client = RemoteAiClient(this)
-        controller = VoiceController(scope, client, MicRecorder(), this)
+        controller = VoiceController(scope, client, MicRecorder(), this, strings = voiceStrings())
     }
 
     override fun onCreateInputView(): View {
@@ -198,7 +200,13 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private fun updateStyleLabel() {
         val prefs = Prefs(this)
-        styleLabel.value = if (prefs.polishEnabled) prefs.preset.label else null
+        styleLabel.value = if (!prefs.polishEnabled) null else getString(
+            when (prefs.preset) {
+                Preset.MEDIUM -> R.string.style_medium
+                Preset.CUSTOM -> R.string.style_custom
+                else -> R.string.style_light
+            },
+        )
     }
 
     /** 在键盘上轮换整理方式；没写自定义提示词时跳过它。 */
@@ -319,8 +327,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private fun press() {
         when {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
-                controller.showMessage("请点“设置”授予麦克风权限")
-            !ModelStore.isAsrReady(this) -> controller.showMessage("请点“设置”下载语音模型")
+                controller.showMessage(getString(R.string.voice_need_permission))
+            !ModelStore.isAsrReady(this) -> controller.showMessage(getString(R.string.voice_need_model))
             else -> controller.press(polish = polishRequest())
         }
     }
@@ -340,20 +348,23 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         return options and EditorInfo.IME_MASK_ACTION
     }
 
-    private fun labelFor(info: EditorInfo?) = when (action(info)) {
-        EditorInfo.IME_ACTION_SEND -> "发送"
-        EditorInfo.IME_ACTION_SEARCH -> "搜索"
-        EditorInfo.IME_ACTION_GO -> "前往"
-        EditorInfo.IME_ACTION_NEXT -> "下一项"
-        EditorInfo.IME_ACTION_DONE -> "完成"
-        else -> "换行"
-    }
+    private fun labelFor(info: EditorInfo?) = getString(
+        when (action(info)) {
+            EditorInfo.IME_ACTION_SEND -> R.string.enter_send
+            EditorInfo.IME_ACTION_SEARCH -> R.string.enter_search
+            EditorInfo.IME_ACTION_GO -> R.string.enter_go
+            EditorInfo.IME_ACTION_NEXT -> R.string.enter_next
+            EditorInfo.IME_ACTION_DONE -> R.string.enter_done
+            else -> R.string.enter_newline
+        },
+    )
 
     private fun enter() {
-        if (labelFor(currentInputEditorInfo) == "换行") {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        val action = action(currentInputEditorInfo)
+        if (action in EDITOR_ACTIONS) {
+            currentInputConnection?.performEditorAction(action)
         } else {
-            currentInputConnection?.performEditorAction(action(currentInputEditorInfo))
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
     }
 
@@ -377,6 +388,13 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private companion object {
         const val MAX_CLEAR = 20_000
+        val EDITOR_ACTIONS = setOf(
+            EditorInfo.IME_ACTION_SEND,
+            EditorInfo.IME_ACTION_SEARCH,
+            EditorInfo.IME_ACTION_GO,
+            EditorInfo.IME_ACTION_NEXT,
+            EditorInfo.IME_ACTION_DONE,
+        )
         val LITERAL_VARIATIONS = setOf(
             InputType.TYPE_TEXT_VARIATION_URI,
             InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,

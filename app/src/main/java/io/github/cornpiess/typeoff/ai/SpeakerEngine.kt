@@ -36,7 +36,7 @@ class SpeakerEngine(directory: File) {
 
     /** [count] 为 0 时自动估计人数。 */
     fun diarize(samples: ShortArray, count: Int = 0): List<SpeakerSegment> {
-        check(isReady) { "声纹模型未下载" }
+        check(isReady) { "Voiceprint model is not downloaded" }
         val diarization = OfflineSpeakerDiarization(
             config = OfflineSpeakerDiarizationConfig(
                 segmentation = OfflineSpeakerSegmentationModelConfig(

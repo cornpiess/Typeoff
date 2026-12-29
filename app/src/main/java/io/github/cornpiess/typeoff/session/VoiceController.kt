@@ -18,14 +18,27 @@ enum class Phase { IDLE, RECORDING, PROCESSING }
 
 data class VoiceUiState(
     val phase: Phase = Phase.IDLE,
-    val message: String = HINT_IDLE,
+    val message: String = "",
     /** 刚上屏的是整理后的文字，可以换回原话 */
     val canRestoreRaw: Boolean = false,
     val canUndoClear: Boolean = false,
 )
 
-const val HINT_IDLE = "按住说话，上滑取消"
-private const val HINT_RECORDING = "松开完成，上滑取消"
+/** 状态提示文字，由界面按语言提供。 */
+data class VoiceStrings(
+    val idle: String = "Hold to talk",
+    val recording: String = "Release to finish",
+    val releaseCancel: String = "Release to cancel",
+    val starting: String = "Starting",
+    val recordFailed: String = "Cannot record",
+    val recognizing: String = "Transcribing",
+    val organizing: String = "Polishing",
+    val aiExited: String = "AI process stopped",
+    val cursorMoved: String = "Cursor moved",
+    val nothing: String = "Nothing recognized",
+    val fieldChanged: String = "Text field changed",
+    val timeout: String = "Timed out",
+)
 
 interface TextEditor {
     /** 以“正在输入”状态写入输入框，之后可整体替换。 */
@@ -48,12 +61,13 @@ class VoiceController(
     private val editor: TextEditor,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val timeoutMs: Long = 20_000L,
+    private val strings: VoiceStrings = VoiceStrings(),
 ) {
     /** 最近一次上屏内容整理前的原话。 */
     var lastRaw = ""
         private set
 
-    private val mutableState = MutableStateFlow(VoiceUiState())
+    private val mutableState = MutableStateFlow(VoiceUiState(message = strings.idle))
     val state: StateFlow<VoiceUiState> = mutableState.asStateFlow()
 
     private class Take(val id: Int, val editorGeneration: Int, val startedAt: Long, val polish: PolishRequest?) {
@@ -78,13 +92,13 @@ class VoiceController(
     fun press(polish: PolishRequest?) {
         if (state.value.phase != Phase.IDLE) return
         if (!client.isConnected) {
-            showMessage("正在启动，请稍后再试")
+            showMessage(strings.starting)
             return
         }
         forgetUndo()
         val current = Take(++lastId, editorGeneration, clock(), polish)
         take = current
-        setPhase(Phase.RECORDING, HINT_RECORDING)
+        setPhase(Phase.RECORDING, strings.recording)
         scope.launch {
             client.start(current.id, current.polish != null)
             var failure: Exception? = null
@@ -100,9 +114,9 @@ class VoiceController(
                 client.cancel(current.id)
                 take = null
                 if (current.editorGeneration == editorGeneration) editor.discardPartial()
-                setPhase(Phase.IDLE, if (failure != null) "无法录音" else HINT_IDLE)
+                setPhase(Phase.IDLE, if (failure != null) strings.recordFailed else strings.idle)
             } else {
-                setPhase(Phase.PROCESSING, "识别中…")
+                setPhase(Phase.PROCESSING, strings.recognizing)
                 client.stop(current.id, current.polish)
                 // 回复可能已经同步到达
                 if (take === current) startTimeout()
@@ -111,7 +125,7 @@ class VoiceController(
     }
 
     fun drag(inCancelZone: Boolean) {
-        if (state.value.phase == Phase.RECORDING) showMessage(if (inCancelZone) "松开取消" else HINT_RECORDING)
+        if (state.value.phase == Phase.RECORDING) showMessage(if (inCancelZone) strings.releaseCancel else strings.recording)
     }
 
     fun release(cancel: Boolean) {
@@ -135,7 +149,7 @@ class VoiceController(
         client.cancel(current.id)
         editor.finishPartial()
         endTake()
-        setPhase(Phase.IDLE, "光标已移动，保留识别内容")
+        setPhase(Phase.IDLE, strings.cursorMoved)
     }
 
     fun clear() {
@@ -175,7 +189,7 @@ class VoiceController(
             is AiEvent.Raw -> if (event.id == current.id && state.value.phase == Phase.PROCESSING) {
                 current.raw = event.text
                 if (sameEditor && event.text.isNotEmpty()) editor.setPartial(event.text)
-                if (current.polish != null) showMessage("整理中…")
+                if (current.polish != null) showMessage(strings.organizing)
             }
             is AiEvent.Final -> if (event.id == current.id && state.value.phase == Phase.PROCESSING) {
                 finish(current, event.text, null)
@@ -186,7 +200,7 @@ class VoiceController(
             }
             AiEvent.Disconnected -> {
                 current.stopRequested = true
-                finish(current, current.raw ?: current.partial, "AI 进程已退出，请重试")
+                finish(current, current.raw ?: current.partial, strings.aiExited)
             }
         }
     }
@@ -196,7 +210,7 @@ class VoiceController(
             delay(timeoutMs)
             take?.let {
                 timeout = null
-                finish(it, it.raw ?: it.partial, "处理超时")
+                finish(it, it.raw ?: it.partial, strings.timeout)
             }
         }
     }
@@ -210,10 +224,10 @@ class VoiceController(
     private fun finish(current: Take, text: String?, error: String?) {
         endTake()
         if (current.editorGeneration != editorGeneration) {
-            setPhase(Phase.IDLE, "输入框已切换")
+            setPhase(Phase.IDLE, strings.fieldChanged)
         } else if (text.isNullOrEmpty()) {
             editor.discardPartial()
-            setPhase(Phase.IDLE, error ?: "没有识别到内容")
+            setPhase(Phase.IDLE, error ?: strings.nothing)
         } else {
             editor.commit(text)
             val raw = current.raw ?: text
@@ -222,7 +236,7 @@ class VoiceController(
                 polished = text to raw
                 publishUndo()
             }
-            setPhase(Phase.IDLE, error ?: HINT_IDLE)
+            setPhase(Phase.IDLE, error ?: strings.idle)
         }
     }
 

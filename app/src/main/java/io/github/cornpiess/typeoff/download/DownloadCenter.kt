@@ -1,5 +1,6 @@
 package io.github.cornpiess.typeoff.download
 
+import java.util.Locale
 import io.github.cornpiess.typeoff.model.ModelFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,15 +28,21 @@ object DownloadCenter {
     private var job: Job? = null
 
     @Synchronized
-    fun start(models: List<ModelFile>, root: File) {
+    fun start(requested: List<ModelFile>, root: File) {
         if (job?.isActive == true) return
+        // 中文环境优先国内源，其他语言优先 Hugging Face
+        val models = if (Locale.getDefault().language == "zh") {
+            requested
+        } else {
+            requested.map { model -> model.copy(urls = model.urls.sortedBy { !it.startsWith("https://huggingface.co/") }) }
+        }
         val total = models.sumOf { it.size }
         mutableState.value = DownloadState(running = true, total = total)
         job = scope.launch {
             try {
                 root.mkdirs()
                 val needed = models.sumOf { it.size - File(root, it.path).length() - File(root, it.path + ".part").length() }
-                check(root.usableSpace > needed + 100_000_000) { "存储空间不足" }
+                check(root.usableSpace > needed + 100_000_000) { "Not enough storage" }
                 var finished = 0L
                 var reported = 0L
                 val downloader = ModelDownloader()
@@ -55,7 +62,7 @@ object DownloadCenter {
                 mutableState.value = DownloadState()
                 throw e
             } catch (e: Exception) {
-                mutableState.value = DownloadState(error = e.message ?: "下载失败")
+                mutableState.value = DownloadState(error = e.message ?: "Network error")
             }
         }
     }

@@ -34,10 +34,14 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle testDebugUnitTest assembleRelease --stacktrace
+      - name: Name the APK with version and date
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Typeoff-v0.4.$GITHUB_RUN_NUMBER-$(TZ=Asia/Shanghai date +%Y%m%d).apk"
       - uses: actions/upload-artifact@v5
         with:
           name: app-release
-          path: app/build/outputs/apk/release/app-release.apk
+          path: dist/*.apk
       - name: Check permissions
         run: |
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
@@ -100,7 +104,7 @@ jobs:
           name: screenshots-api${{ matrix.api }}
           path: screenshots
 
-  # 主分支编译和检查通过后，把最新测试版发布到 Releases（滚动覆盖）
+  # 主分支编译和检查通过后发布一个带版本号和日期的版本
   publish:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -108,19 +112,20 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: publish-nightly
+      group: publish
     steps:
       - uses: actions/download-artifact@v5
         with:
           name: app-release
-      - name: Publish pre-release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv app-release.apk Typeoff.apk
+          version="v0.4.$GITHUB_RUN_NUMBER"
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly Typeoff.apk \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "最新测试版" \
-            --notes "提交 $GITHUB_SHA 的测试包，仅 arm64。首次打开按引导下载模型。"
+          gh release create "$version" Typeoff-*.apk \
+            --target "$GITHUB_SHA" --latest \
+            --title "Typeoff $version ($(TZ=Asia/Shanghai date +%Y-%m-%d))" \
+            --notes "arm64, Android 16+. 首次打开按引导下载模型 / Models are downloaded on first run." \
+            --generate-notes

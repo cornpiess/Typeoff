@@ -36,20 +36,21 @@ data class Note(
 ) {
     val speakers: List<Int> get() = turns.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
 
-    fun nameOf(speaker: Int) = names[speaker] ?: if (speaker < 0) "说话人" else "说话人 ${'A' + speaker % 26}"
+    fun nameOf(speaker: Int, label: String) = names[speaker] ?: if (speaker < 0) label else "$label ${'A' + speaker % 26}"
 
+    /** 空字符串表示还没有内容，由界面给默认标题。 */
     val title: String
         get() = if (kind == NoteKind.MEMO) {
-            body.lineSequence().firstOrNull { it.isNotBlank() }?.take(24) ?: "空白笔记"
+            body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(32)
         } else {
-            turns.firstOrNull()?.text?.take(24) ?: "新录音"
+            turns.firstOrNull()?.text.orEmpty().trim().take(32)
         }
 
     fun textOf(index: Int, useCorrected: Boolean) =
         (if (useCorrected) corrected.getOrNull(index) else null) ?: turns[index].text
 
-    fun transcript(useCorrected: Boolean = false) = turns.indices.joinToString("\n") {
-        "${nameOf(turns[it].speaker)}：${textOf(it, useCorrected)}"
+    fun transcript(speakerLabel: String, useCorrected: Boolean = false) = turns.indices.joinToString("\n") {
+        "${nameOf(turns[it].speaker, speakerLabel)}: ${textOf(it, useCorrected).trim()}"
     }
 
     fun toJson(): String = JSONObject()

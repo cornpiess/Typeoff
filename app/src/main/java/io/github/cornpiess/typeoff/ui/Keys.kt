@@ -1,5 +1,6 @@
 package io.github.cornpiess.typeoff.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -183,6 +184,6 @@ fun DeleteKey(
             }
         }
     KeySurface(gestures, enabled, height = height) {
-        Icon(painterResource(R.drawable.ic_backspace), contentDescription = "删除，上滑清空")
+        Icon(painterResource(R.drawable.ic_backspace), contentDescription = stringResource(R.string.key_delete))
     }
 }

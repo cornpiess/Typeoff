@@ -1,0 +1,12 @@
+Typeoff
+Copyright 2026 cornpiess (https://github.com/cornpiess)
+
+This product includes software developed as part of the Typeoff project
+(https://github.com/cornpiess/Typeoff).
+
+If you use this project or parts of it, keep this notice and credit the source
+as required by section 4 of the Apache License 2.0.
+
+Bundled third-party data:
+- app/src/main/assets/en_words.dat is derived from the AOSP LatinIME English
+  word list, Copyright The Android Open Source Project, Apache License 2.0.

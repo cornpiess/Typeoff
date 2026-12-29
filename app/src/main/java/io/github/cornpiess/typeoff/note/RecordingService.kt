@@ -57,25 +57,25 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_START -> if (!busy && id != null) start(id)
             ACTION_STOP -> stopRequested = true
-            ACTION_CORRECT -> if (!busy && id != null) edit(id, "正在校对") { correct() }
+            ACTION_CORRECT -> if (!busy && id != null) edit(id, getString(R.string.progress_starting)) { correct() }
             ACTION_REGROUP -> if (!busy && id != null) {
                 val count = intent.getIntExtra(EXTRA_COUNT, 0)
-                edit(id, "正在区分说话人") { regroup(count) }
+                edit(id, getString(R.string.progress_speakers)) { regroup(count) }
             }
-            ACTION_REDO -> if (!busy && id != null) edit(id, "正在重新转写") { redo() }
+            ACTION_REDO -> if (!busy && id != null) edit(id, getString(R.string.progress_starting)) { redo() }
         }
         if (!busy) stopSelf()
         return START_NOT_STICKY
     }
 
     private fun start(id: String) {
-        startForeground(NOTIFICATION_ID, notification("正在录音"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        startForeground(NOTIFICATION_ID, notification(getString(R.string.notify_recording)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         note = Note(id, createdAt = System.currentTimeMillis())
         store.save(note)
         run {
             record()
             if (note.durationMs <= REGROUP_LIMIT_MS) {
-                update { it.copy(progress = "正在区分说话人") }
+                update { it.copy(progress = getString(R.string.progress_speakers)) }
                 runCatching { regroup(0) }.onFailure { Log.e(TAG, "Diarization failed", it) }
             }
         }
@@ -98,7 +98,7 @@ class RecordingService : Service() {
                 work()
             } catch (e: Exception) {
                 Log.e(TAG, "Recording failed", e)
-                failure = "处理出错：${e.message}"
+                failure = getString(R.string.progress_error, e.message.orEmpty())
             } finally {
                 update { it.copy(status = NoteStatus.DONE, progress = failure, partial = "") }
                 speakers.release()
@@ -158,7 +158,7 @@ class RecordingService : Service() {
             file.seek(0)
             file.write(wavHeader(total * 2))
             file.close()
-            update { it.copy(durationMs = total * 1000 / SAMPLE_RATE, status = NoteStatus.PROCESSING, progress = "正在转写最后几句") }
+            update { it.copy(durationMs = total * 1000 / SAMPLE_RATE, status = NoteStatus.PROCESSING, progress = getString(R.string.progress_last)) }
             synchronized(segmenter) { segmenter.flush() }?.let { finished.add(it) }
             recording.set(false)
             worker.join()
@@ -197,22 +197,22 @@ class RecordingService : Service() {
         for (start in samples.indices step step) {
             segmenter.add(samples.copyOfRange(start, minOf(start + step, samples.size)))?.let { commit(it, null) }
             if (start % (SAMPLE_RATE * 30) == 0) {
-                update { it.copy(progress = "正在重新转写 ${start * 100L / samples.size}%") }
+                update { it.copy(progress = getString(R.string.progress_redo, (start * 100L / samples.size).toInt())) }
             }
         }
         segmenter.flush()?.let { commit(it, null) }
         if (note.durationMs <= REGROUP_LIMIT_MS) {
-            update { it.copy(progress = "正在区分说话人") }
+            update { it.copy(progress = getString(R.string.progress_speakers)) }
             regroup(0)
         }
     }
 
     /** 只改错别字和标点，逐段校对；模型改动过大的段落保留原文。 */
     private suspend fun correct() {
-        check(ModelStore.activePolish(this).exists()) { "还没有下载整理模型" }
+        check(ModelStore.activePolish(this).exists()) { getString(R.string.need_text_model) }
         val result = ArrayList<String>()
         note.turns.forEachIndexed { index, turn ->
-            update { it.copy(progress = "正在校对 ${index + 1}/${it.turns.size}") }
+            update { it.copy(progress = getString(R.string.progress_correct, index + 1, it.turns.size)) }
             val pieces = turn.text.chunked(120)
             result.add(pieces.map { piece -> hub.generate { it.polish(piece, PolishRequest(Preset.LIGHT)) } }.joinToString(""))
         }
@@ -221,7 +221,7 @@ class RecordingService : Service() {
 
     private fun notification(text: String): Notification {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "录音", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_recording), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, NotesActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, RecordingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
@@ -231,7 +231,7 @@ class RecordingService : Service() {
             .setContentTitle(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "停止", stop).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.note_stop), stop).build())
             .build()
     }
 

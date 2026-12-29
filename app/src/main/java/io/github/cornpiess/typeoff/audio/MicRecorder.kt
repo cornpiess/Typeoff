@@ -29,7 +29,7 @@ class MicRecorder(
             var total = 0
             while (!shouldStop() && total < SAMPLE_RATE * maxSeconds) {
                 val read = audio.read(buffer, 0, buffer.size)
-                check(read >= 0) { "录音读取失败 $read" }
+                check(read >= 0) { "Microphone read failed: $read" }
                 total += read
                 emit(buffer.copyOf(read))
             }

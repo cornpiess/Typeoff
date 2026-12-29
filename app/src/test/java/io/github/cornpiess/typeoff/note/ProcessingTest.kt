@@ -49,7 +49,7 @@ class ProcessingTest {
         )
         store.save(note)
         assertEquals(note, store.load("1"))
-        assertEquals("小王：你好", store.list().single().transcript())
-        assertEquals("小王：你好。", store.list().single().transcript(useCorrected = true))
+        assertEquals("小王: 你好", store.list().single().transcript("S"))
+        assertEquals("小王: 你好。", store.list().single().transcript("S", useCorrected = true))
     }
 }

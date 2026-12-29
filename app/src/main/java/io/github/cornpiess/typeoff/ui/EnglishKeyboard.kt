@@ -1,5 +1,6 @@
 package io.github.cornpiess.typeoff.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -113,7 +114,7 @@ fun EnglishKeyboard(
                 Text(if (letters) "123" else "ABC")
             }
             Key(Modifier.weight(1f), height = KEY_HEIGHT, onClick = actions.switchKeyboard) {
-                Icon(painterResource(R.drawable.ic_globe), contentDescription = "切换输入法")
+                Icon(painterResource(R.drawable.ic_globe), contentDescription = stringResource(R.string.key_switch))
             }
             Key(Modifier.weight(1f), height = KEY_HEIGHT, onClick = { actions.symbol(",") }) { Text(",", fontSize = 20.sp) }
             SpaceKey(Modifier.weight(3.6f), actions)
@@ -129,11 +130,11 @@ fun EnglishKeyboard(
 private fun SuggestionBar(suggestions: List<String>, canUndoClear: Boolean, actions: EnglishActions) {
     Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = actions.voice) {
-            Icon(painterResource(R.drawable.ic_voice), contentDescription = "语音输入")
+            Icon(painterResource(R.drawable.ic_voice), contentDescription = stringResource(R.string.key_voice_input))
         }
         if (suggestions.isEmpty()) {
             Spacer(Modifier.weight(1f))
-            if (canUndoClear) TextButton(onClick = actions.undoClear) { Text("撤销清空") }
+            if (canUndoClear) TextButton(onClick = actions.undoClear) { Text(stringResource(R.string.key_undo_clear)) }
         } else {
             suggestions.forEachIndexed { index, word ->
                 if (index > 0) VerticalDivider(Modifier.height(20.dp))
@@ -145,7 +146,7 @@ private fun SuggestionBar(suggestions: List<String>, canUndoClear: Boolean, acti
                 }
             }
         }
-        TextButton(onClick = actions.hide) { Text("收起") }
+        TextButton(onClick = actions.hide) { Text(stringResource(R.string.key_hide)) }
     }
 }
 

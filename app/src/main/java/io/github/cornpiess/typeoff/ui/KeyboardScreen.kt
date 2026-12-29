@@ -1,5 +1,7 @@
 package io.github.cornpiess.typeoff.ui
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.cornpiess.typeoff.R
-import io.github.cornpiess.typeoff.session.HINT_IDLE
 import io.github.cornpiess.typeoff.session.Phase
 import io.github.cornpiess.typeoff.session.VoiceUiState
 import kotlinx.coroutines.delay
@@ -67,7 +68,8 @@ class KeyboardActions(
     val openSettings: () -> Unit,
 )
 
-private val PUNCTUATION = listOf("，", "。", "？", "！", "、", "：", "；", "…", "“", "”", "（", "）", "《", "》", "@", "#")
+private val PUNCTUATION_ZH = listOf("，", "。", "？", "！", "、", "：", "；", "…", "“", "”", "（", "）", "《", "》", "@", "#")
+private val PUNCTUATION_EN = listOf(",", ".", "?", "!", "'", "\"", ":", ";", "-", "(", ")", "…", "@", "#", "&", "/")
 private val EMOJI = listOf("😀", "😂", "🥹", "😊", "😍", "🤔", "😅", "😭", "👍", "👌", "🙏", "👏", "❤️", "🔥", "🎉", "✅")
 private val MIDDLE_HEIGHT = 144.dp
 
@@ -77,9 +79,12 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
     // 语音输入进行中时禁用编辑键，避免打断正在替换的文字
     val idle = state.phase == Phase.IDLE
     var symbols by rememberSaveable { mutableStateOf(false) }
+    val hintClear = stringResource(R.string.key_release_clear)
+    val hintRestore = stringResource(R.string.key_release_restore)
+    val hintIdle = stringResource(R.string.voice_idle)
     KeyboardFrame {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = actions.openSettings) { Text("设置") }
+            TextButton(onClick = actions.openSettings) { Text(stringResource(R.string.key_settings)) }
             Text(
                 text = state.message,
                 modifier = Modifier.weight(1f),
@@ -88,7 +93,7 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            TextButton(onClick = actions.hide) { Text("收起") }
+            TextButton(onClick = actions.hide) { Text(stringResource(R.string.key_hide)) }
         }
         // 固定高度，按钮出现和消失时键盘不跳动
         Box(Modifier.fillMaxWidth().height(MIDDLE_HEIGHT)) {
@@ -98,13 +103,13 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (state.canRestoreRaw) {
-                            OutlinedButton(onClick = actions.restoreRaw, enabled = idle) { Text("恢复原话") }
+                            OutlinedButton(onClick = actions.restoreRaw, enabled = idle) { Text(stringResource(R.string.key_restore_raw)) }
                         }
                         Spacer(Modifier.weight(1f))
                         if (style != null) TextButton(onClick = actions.nextStyle, enabled = idle) { Text("$style ▾") }
                         Spacer(Modifier.weight(1f))
                         if (state.canUndoClear) {
-                            OutlinedButton(onClick = actions.undoClear, enabled = idle) { Text("撤销清空") }
+                            OutlinedButton(onClick = actions.undoClear, enabled = idle) { Text(stringResource(R.string.key_undo_clear)) }
                         }
                     }
                     TalkButton(state.phase, actions)
@@ -113,13 +118,13 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Key(Modifier.weight(1f), onClick = actions.switchKeyboard) {
-                Icon(painterResource(R.drawable.ic_globe), contentDescription = "切换输入法")
+                Icon(painterResource(R.drawable.ic_globe), contentDescription = stringResource(R.string.key_switch))
             }
             Key(Modifier.weight(1f), idle, onClick = actions.english) { Text("ABC", maxLines = 1) }
             Key(Modifier.weight(1f), idle, onClick = { symbols = !symbols }) {
-                Text(if (symbols) "语音" else "符号", maxLines = 1)
+                Text(stringResource(if (symbols) R.string.key_voice else R.string.key_symbols), maxLines = 1)
             }
-            Key(Modifier.weight(1.6f), idle, onClick = { actions.type(" ") }) { Text("空格") }
+            Key(Modifier.weight(1.6f), idle, onClick = { actions.type(" ") }) { Text(stringResource(R.string.key_space), maxLines = 1) }
             DeleteKey(
                 Modifier.weight(1.1f),
                 enabled = idle,
@@ -129,9 +134,9 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
                 onSwipe = {
                     actions.hint(
                         when (it) {
-                            Swipe.CLEAR -> "松手清空"
-                            Swipe.RESTORE -> "松手找回清空的内容"
-                            Swipe.NONE -> HINT_IDLE
+                            Swipe.CLEAR -> hintClear
+                            Swipe.RESTORE -> hintRestore
+                            Swipe.NONE -> hintIdle
                         },
                     )
                 },
@@ -144,7 +149,9 @@ fun KeyboardScreen(state: VoiceUiState, enterLabel: String, style: String?, acti
 @Composable
 private fun SymbolPanel(type: (String) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        (PUNCTUATION.chunked(8) + EMOJI.chunked(8)).forEach { row ->
+        val chinese = LocalConfiguration.current.locales[0].language == "zh"
+        val punctuation = if (chinese) PUNCTUATION_ZH else PUNCTUATION_EN
+        (punctuation.chunked(8) + EMOJI.chunked(8)).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { symbol ->
                     Surface(
@@ -210,9 +217,10 @@ private fun TalkButton(phase: Phase, actions: KeyboardActions) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = when (phase) {
-                    Phase.RECORDING -> "正在听  %d:%02d".format(seconds / 60, seconds % 60)
-                    Phase.PROCESSING -> "请稍候…"
-                    Phase.IDLE -> "按住说话"
+                    Phase.RECORDING ->
+                        stringResource(R.string.key_listening) + "  %d:%02d".format(seconds / 60, seconds % 60)
+                    Phase.PROCESSING -> stringResource(R.string.key_wait)
+                    Phase.IDLE -> stringResource(R.string.key_hold)
                 },
                 style = MaterialTheme.typography.titleLarge,
             )

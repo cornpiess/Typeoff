@@ -44,8 +44,14 @@ diagnose() {
 
 adb install app/build/outputs/apk/release/app-release.apk
 adb logcat -c
+# 先看默认的英文界面，再切到中文跑后面的步骤
 adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
 sleep 5
+shot 0-onboarding-en
+adb shell cmd locale set-app-locales $pkg --locales zh-CN
+sleep 3
+adb shell am start -W -n $pkg/$pkg.ui.SettingsActivity
+sleep 3
 shot 1-onboarding
 
 adb shell pm grant $pkg android.permission.RECORD_AUDIO

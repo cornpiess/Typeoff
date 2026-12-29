@@ -6,9 +6,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.cornpiess.typeoff.ai.LiteRtPolishEngine
 import io.github.cornpiess.typeoff.ai.PolishRequest
 import io.github.cornpiess.typeoff.ai.Preset
-import io.github.cornpiess.typeoff.ai.SenseVoiceEngine
+import io.github.cornpiess.typeoff.ai.SherpaAsrEngine
 import io.github.cornpiess.typeoff.ai.SpeakerEngine
 import io.github.cornpiess.typeoff.download.ModelDownloader
+import io.github.cornpiess.typeoff.model.AsrModel
 import io.github.cornpiess.typeoff.model.ModelCatalog
 import io.github.cornpiess.typeoff.model.ModelStore
 import kotlinx.coroutines.runBlocking
@@ -29,7 +30,7 @@ class EngineTest {
     fun downloadsModelsAndRunsBothEngines() = runBlocking {
         val root = ModelStore.root(context)
         val downloader = ModelDownloader()
-        (ModelCatalog.asr + ModelCatalog.speaker + ModelCatalog.polish).forEach { downloader.download(it, root) {} }
+        (ModelCatalog.senseVoice + ModelCatalog.speaker + ModelCatalog.polish).forEach { downloader.download(it, root) {} }
 
         // 模型仓库自带的测试录音
         val audio = File(context.cacheDir, "zh.wav")
@@ -40,12 +41,26 @@ class EngineTest {
         val pcm = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val samples = ShortArray(pcm.remaining()).also { pcm.get(it) }
 
-        val asr = SenseVoiceEngine(File(root, "asr"))
+        val asr = SherpaAsrEngine(AsrModel.SENSEVOICE, root)
         asr.load()
         val recognized = asr.transcribe(samples, 16_000)
         asr.release()
         Log.i("EngineTest", "ASR: $recognized")
         assertTrue(recognized, recognized.contains("开"))
+
+        // 可选识别模型：配置写错时原生库会直接崩溃，必须在设备上验证
+        for (model in listOf(AsrModel.XASR, AsrModel.QWEN3)) {
+            model.files.forEach { downloader.download(it, root) {} }
+            val engine = SherpaAsrEngine(model, root)
+            engine.load()
+            val started = System.currentTimeMillis()
+            val result = engine.recognize(samples, 16_000)
+            val text = result.tokens.joinToString("")
+            Log.i("EngineTest", "$model ${System.currentTimeMillis() - started}ms: $text")
+            assertTrue("$model $text", text.contains("开") && result.times.size == result.tokens.size)
+            engine.release()
+            File(root, model.directory).deleteRecursively()
+        }
 
         // 四人中文对话样例，检查声纹区分
         val meeting = File(context.cacheDir, "four.wav")

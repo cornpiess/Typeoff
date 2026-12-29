@@ -7,10 +7,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.util.Locale
 
-/** :ai 进程里输入法和录音笔记共用一份模型，避免重复占内存。 */
-class ModelHub private constructor(context: Context) {
+/** :ai 进程里输入法和笔记共用一份模型，避免重复占内存。 */
+class ModelHub private constructor(private val context: Context) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val asrDispatcher = Dispatchers.Default.limitedParallelism(1)
 
@@ -21,17 +21,33 @@ class ModelHub private constructor(context: Context) {
     private val asrLock = Mutex()
     private val llmLock = Mutex()
 
-    private val asr = SenseVoiceEngine(File(ModelStore.root(context), "asr"))
-    // 录音笔记固定按中文识别（夹杂的英文仍能识别）；只在用到时才占内存
-    private val noteAsr = SenseVoiceEngine(File(ModelStore.root(context), "asr"), language = "zh")
+    private var asr: SherpaAsrEngine? = null
+    private var asrKey = ""
     private val llm = LiteRtPolishEngine({ ModelStore.activePolish(context) }, context.cacheDir, context.filesDir)
 
-    suspend fun <T> recognize(block: (AsrEngine) -> T): T = asrLock.withLock {
+    /** 用户换了模型或语种时，释放旧的再加载新的。 */
+    private fun engine(language: String): SherpaAsrEngine {
+        val model = ModelStore.selectedAsr(context)
+        val key = "${model.name}/$language"
+        asr?.takeIf { asrKey == key }?.let { return it }
+        asr?.release()
+        asrKey = key
+        return SherpaAsrEngine(model, ModelStore.root(context), language).also { asr = it }
+    }
+
+    private suspend fun <T> withAsr(language: String, block: (AsrEngine) -> T): T = asrLock.withLock {
         withContext(asrDispatcher) {
-            asr.load()
-            block(asr)
+            val current = engine(language)
+            current.load()
+            block(current)
         }
     }
+
+    suspend fun <T> recognize(block: (AsrEngine) -> T): T = withAsr("auto", block)
+
+    /** 录音笔记的片段短而嘈杂，中文界面下固定按中文识别，避免被误判成其他语种。 */
+    suspend fun <T> recognizeNote(block: (AsrEngine) -> T): T =
+        withAsr(if (Locale.getDefault().language == "zh") "zh" else "auto", block)
 
     suspend fun <T> generate(block: suspend (PolishEngine) -> T): T = llmLock.withLock {
         withContext(llmDispatcher) {
@@ -40,20 +56,11 @@ class ModelHub private constructor(context: Context) {
         }
     }
 
-    suspend fun <T> recognizeNote(block: (AsrEngine) -> T): T = asrLock.withLock {
-        withContext(asrDispatcher) {
-            // 录音时不需要输入法的那一份
-            asr.release()
-            noteAsr.load()
-            block(noteAsr)
-        }
-    }
-
     suspend fun release() {
         asrLock.withLock {
             withContext(asrDispatcher) {
-                asr.release()
-                noteAsr.release()
+                asr?.release()
+                asr = null
             }
         }
         llmLock.withLock { withContext(llmDispatcher) { llm.release() } }

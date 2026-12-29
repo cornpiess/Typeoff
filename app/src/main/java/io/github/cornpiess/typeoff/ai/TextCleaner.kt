@@ -3,6 +3,17 @@ package io.github.cornpiess.typeoff.ai
 /** 用确定的规则做整理，不依赖模型能力；没装整理模型时也生效。 */
 object TextCleaner {
     private val hesitations = Regex("[嗯呃唔]+[，,、。…]*")
+    private val englishHesitations = Regex("\\b(um+|uh+|erm)\\b[,.]? *", RegexOption.IGNORE_CASE)
+    private val sentenceEnd = Regex("(?<=[。！？；])|(?<=[.!?;]) +|(?<=，)(?=然后|还有|另外|对了|最后)")
+
+    /**
+     * 把一段话排成要点。只加“· ”和换行，不增加任何文字，所以不会编内容。
+     */
+    fun outline(text: String): String {
+        if (text.contains('\n') || text.startsWith("· ")) return text
+        val lines = text.split(sentenceEnd).map { it.trim().trimEnd('，', '。', '；', ';') }.filter { it.isNotEmpty() }
+        return if (lines.size < 2) text else lines.joinToString("\n") { "· $it" }
+    }
     private val saying = Regex("(?<!也)就是说[，,、]?")
     private val repeatedWords = Regex("(这个|那个|然后|就是|所以|但是|因为|我们|你们|他们)([，,、]?\\1)+")
     private val repeatedPronoun = Regex("([我你他她])([，,、]?\\1)+(?!们)")
@@ -15,6 +26,7 @@ object TextCleaner {
 
     fun clean(text: String): String = text
         .replace(hesitations, "")
+        .replace(englishHesitations, "")
         .replace(saying, "")
         .replace(verbalPause, "")
         .replace(particle, "")

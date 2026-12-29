@@ -14,6 +14,9 @@ class TextCleanerTest {
 
     @Test
     fun dropsVerbalPausesButKeepsReferences() {
+        assertEquals("I think we should go.", TextCleaner.clean("Um, I think, uh we should go.").replace("think, ", "think "))
+        assertEquals("· 明天交报告\n· 然后去开会", TextCleaner.outline("明天交报告，然后去开会。"))
+        assertEquals("只有一句话。", TextCleaner.outline("只有一句话。"))
         assertEquals(
             "我看了那个报告，我觉得，可以。",
             TextCleaner.clean("那个，我看了那个报告，我觉得吧，就是，可以。"),

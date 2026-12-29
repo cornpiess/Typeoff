@@ -1,5 +1,7 @@
 package io.github.cornpiess.typeoff.ui
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -124,7 +126,7 @@ private fun NotesScreen() {
         val note = notes.firstOrNull { it.id == current }
         if (note == null) {
             // 录音服务还没来得及写出第一份文件
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在启动…") }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.note_starting)) }
         } else if (note.kind == NoteKind.MEMO) {
             MemoEditor(context, store, note, close = { opened = null; revision++ })
         } else {
@@ -173,28 +175,28 @@ private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             Row(Modifier.padding(start = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Typeoff", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = { createMemo("", "") }) { Text("写笔记") }
-                TextButton(onClick = ::openSettings) { Text("设置") }
+                TextButton(onClick = { createMemo("", "") }) { Text(stringResource(R.string.notes_new_memo)) }
+                TextButton(onClick = ::openSettings) { Text(stringResource(R.string.key_settings)) }
             }
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(null to "全部", NoteKind.MEMO to "笔记", NoteKind.RECORDING to "录音").forEach { (kind, label) ->
-                    FilterChip(selected = filter == kind, onClick = { filter = kind }, label = { Text(label) })
+                listOf(null to R.string.notes_all, NoteKind.MEMO to R.string.notes_memos, NoteKind.RECORDING to R.string.notes_recordings).forEach { (kind, label) ->
+                    FilterChip(selected = filter == kind, onClick = { filter = kind }, label = { Text(stringResource(label)) })
                 }
             }
             if (!asrReady) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable(onClick = ::openSettings)) {
-                    Text("还没有下载语音模型。点这里完成设置。", Modifier.padding(16.dp))
+                    Text(stringResource(R.string.notes_need_model), Modifier.padding(16.dp))
                 }
             } else if (!speakerReady) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("区分说话人需要声纹模型（约 30MB）。")
+                        Text(stringResource(R.string.notes_need_speaker))
                         if (download.running) {
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                         } else {
-                            download.error?.let { Text("下载失败：$it", color = MaterialTheme.colorScheme.error) }
+                            download.error?.let { Text(stringResource(R.string.download_failed, it), color = MaterialTheme.colorScheme.error) }
                             TextButton(onClick = { DownloadCenter.start(ModelCatalog.speaker, ModelStore.root(context)) }) {
-                                Text("下载")
+                                Text(stringResource(R.string.download))
                             }
                         }
                     }
@@ -202,7 +204,7 @@ private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open
             }
             if (shown.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("点按按钮录会议，长按记一条笔记", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.notes_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyVerticalStaggeredGrid(
@@ -215,19 +217,30 @@ private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open
                 }
             }
         }
+        if (voice.phase != Phase.IDLE) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 48.dp, bottom = 180.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        voice.message,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    Text(
+                        dictation.text.ifBlank { stringResource(R.string.key_listening) },
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+        }
         Column(
             modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (voice.phase != Phase.IDLE) {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(voice.message, style = MaterialTheme.typography.labelMedium)
-                        Text(dictation.text.ifBlank { "正在听…" }, maxLines = 8)
-                    }
-                }
-            }
             HoldButton(
                 dictation,
                 Modifier.size(96.dp),
@@ -241,9 +254,9 @@ private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open
                     }
                 },
             ) {
-                Icon(painterResource(R.drawable.ic_voice), contentDescription = "点按录会议，长按记笔记", Modifier.size(36.dp))
+                Icon(painterResource(R.drawable.ic_voice), contentDescription = stringResource(R.string.notes_button), Modifier.size(36.dp))
             }
-            Text("点按录会议 · 长按记笔记", style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.notes_button_hint), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -252,8 +265,16 @@ private fun NoteList(context: Context, store: NoteStore, notes: List<Note>, open
 private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = open)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val excerpt = if (note.kind == NoteKind.MEMO) note.body.substringAfter('\n', "") else note.transcript()
+            Text(
+                note.title.ifBlank {
+                    context.getString(if (note.kind == NoteKind.MEMO) R.string.note_blank_title else R.string.note_recording_title)
+                },
+                style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val excerpt = if (note.kind == NoteKind.MEMO) {
+                note.body.substringAfter('\n', "")
+            } else {
+                note.transcript(context.getString(R.string.note_speaker))
+            }
             if (excerpt.isNotBlank()) {
                 Text(
                     excerpt,
@@ -264,15 +285,15 @@ private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
                 )
             }
             val state = when (note.status) {
-                NoteStatus.RECORDING -> "● 录音中"
-                NoteStatus.PROCESSING -> "整理中"
+                NoteStatus.RECORDING -> context.getString(R.string.note_state_recording)
+                NoteStatus.PROCESSING -> context.getString(R.string.note_state_processing)
                 NoteStatus.DONE -> DateFormat.getMediumDateFormat(context).format(note.createdAt)
             }
-            val people = note.speakers.size.takeIf { it > 1 }?.let { " · $it 人" }.orEmpty()
+            val people = note.speakers.size.takeIf { it > 1 }?.let { " · " + context.getString(R.string.note_people, it) }.orEmpty()
             val footer = if (note.kind == NoteKind.MEMO) {
-                "笔记 · $state"
+                context.getString(R.string.note_kind_memo) + " · $state"
             } else {
-                "录音 · $state · ${DateUtils.formatElapsedTime(note.durationMs / 1000)}$people"
+                "${context.getString(R.string.note_kind_recording)} · $state · ${DateUtils.formatElapsedTime(note.durationMs / 1000)}$people"
             }
             Text(footer, style = MaterialTheme.typography.labelSmall)
         }
@@ -283,6 +304,7 @@ private fun NoteCard(context: Context, note: Note, open: () -> Unit) {
 private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: () -> Unit, changed: () -> Unit) {
     var renaming by remember { mutableStateOf<Int?>(null) }
     var confirming by remember { mutableStateOf(false) }
+    val speakerLabel = stringResource(R.string.note_speaker)
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(note.id) { onDispose { player?.release(); player = null } }
     val done = note.status == NoteStatus.DONE
@@ -299,7 +321,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = close) { Text("返回") }
+            TextButton(onClick = close) { Text("‹ " + stringResource(R.string.back)) }
             Spacer(Modifier.weight(1f))
             if (done) {
                 TextButton(
@@ -319,22 +341,22 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                             }
                         }
                     },
-                ) { Text(if (player == null) "播放" else "停止播放") }
+                ) { Text(stringResource(if (player == null) R.string.play else R.string.stop_playing)) }
                 TextButton(
                     onClick = {
-                        val text = note.transcript(corrected)
+                        val text = note.transcript(speakerLabel, corrected)
                         context.getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Typeoff", text))
-                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.copied), Toast.LENGTH_SHORT).show()
                     },
-                ) { Text("复制") }
-                TextButton(onClick = { confirming = true }) { Text("删除") }
+                ) { Text(stringResource(R.string.copy)) }
+                TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.delete)) }
             }
         }
         val status = when (note.status) {
-            NoteStatus.RECORDING -> "● 录音中  ${DateUtils.formatElapsedTime(note.durationMs / 1000)}"
-            NoteStatus.PROCESSING -> note.progress.ifBlank { "整理中" }
-            NoteStatus.DONE -> note.title
+            NoteStatus.RECORDING -> context.getString(R.string.note_state_recording) + "  ${DateUtils.formatElapsedTime(note.durationMs / 1000)}"
+            NoteStatus.PROCESSING -> note.progress.ifBlank { context.getString(R.string.note_state_processing) }
+            NoteStatus.DONE -> note.title.ifBlank { context.getString(R.string.note_recording_title) }
         }
         if (done && note.progress.isNotBlank()) Text(note.progress, color = MaterialTheme.colorScheme.error)
         Text(status, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
@@ -343,18 +365,18 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (note.turns.isNotEmpty()) {
                     if (note.corrected.isEmpty()) {
-                        TextButton(onClick = { RecordingService.correct(context, note.id) }) { Text("校对错别字") }
+                        TextButton(onClick = { RecordingService.correct(context, note.id) }) { Text(stringResource(R.string.correct)) }
                     } else {
                         TextButton(onClick = { showCorrected = !showCorrected }) {
-                            Text(if (corrected) "看原文" else "看校对稿")
+                            Text(stringResource(if (corrected) R.string.show_original else R.string.show_corrected))
                         }
                     }
                     Box {
-                        TextButton(onClick = { counting = true }) { Text("说话人数") }
+                        TextButton(onClick = { counting = true }) { Text(stringResource(R.string.speaker_count)) }
                         DropdownMenu(expanded = counting, onDismissRequest = { counting = false }) {
                             (listOf(0) + (1..8)).forEach { count ->
                                 DropdownMenuItem(
-                                    text = { Text(if (count == 0) "自动判断" else "$count 人") },
+                                    text = { Text(if (count == 0) stringResource(R.string.speaker_auto) else stringResource(R.string.speaker_n, count)) },
                                     onClick = {
                                         counting = false
                                         RecordingService.regroup(context, note.id, count)
@@ -364,16 +386,16 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                         }
                     }
                 }
-                TextButton(onClick = { RecordingService.redo(context, note.id) }) { Text("重新转写") }
+                TextButton(onClick = { RecordingService.redo(context, note.id) }) { Text(stringResource(R.string.retranscribe)) }
                 TextButton(
                     onClick = {
                         scope.launch {
                             val saved = withContext(Dispatchers.IO) { exportAudio(context, store.audio(note.id), note.id) }
-                            val message = if (saved) "录音已存到“下载/Typeoff”" else "导出失败"
+                            val message = context.getString(if (saved) R.string.exported else R.string.export_failed)
                             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         }
                     },
-                ) { Text("导出录音") }
+                ) { Text(stringResource(R.string.export_audio)) }
             }
         }
 
@@ -381,7 +403,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
             itemsIndexed(note.turns) { index, turn ->
                 Column {
                     Text(
-                        "${note.nameOf(turn.speaker)}  ${DateUtils.formatElapsedTime(turn.startMs / 1000)}",
+                        "${note.nameOf(turn.speaker, speakerLabel)}  ${DateUtils.formatElapsedTime(turn.startMs / 1000)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable(enabled = done && turn.speaker >= 0) { renaming = turn.speaker },
@@ -392,7 +414,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
             if (note.partial.isNotBlank()) {
                 item { Text(note.partial, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge) }
             } else if (note.turns.isEmpty()) {
-                item { Text(if (done) "没有识别到内容" else "开始说话，文字会出现在这里", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text(stringResource(if (done) R.string.note_nothing else R.string.note_waiting), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         if (note.status == NoteStatus.RECORDING) {
@@ -402,7 +424,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp),
-            ) { Text("停止") }
+            ) { Text(stringResource(R.string.note_stop)) }
         }
     }
 
@@ -410,7 +432,7 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
         var name by remember(speaker) { mutableStateOf(note.names[speaker].orEmpty()) }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("给${note.nameOf(speaker)}改名") },
+            title = { Text(stringResource(R.string.rename_speaker, note.nameOf(speaker, speakerLabel))) },
             text = { OutlinedTextField(name, { name = it.take(12) }, singleLine = true) },
             confirmButton = {
                 TextButton(
@@ -420,15 +442,15 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                         renaming = null
                         changed()
                     },
-                ) { Text("确定") }
+                ) { Text(stringResource(R.string.ok)) }
             },
         )
     }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("删除这条笔记？") },
-            text = { Text("录音和文字都会删除，无法恢复。") },
+            title = { Text(stringResource(R.string.delete_note_title)) },
+            text = { Text(stringResource(R.string.delete_note_text)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -437,9 +459,9 @@ private fun NoteDetail(context: Context, store: NoteStore, note: Note, close: ()
                         changed()
                         close()
                     },
-                ) { Text("删除") }
+                ) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

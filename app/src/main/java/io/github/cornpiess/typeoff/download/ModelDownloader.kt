@@ -28,7 +28,7 @@ val HttpFetcher = Fetcher { url, offset ->
     val code = connection.responseCode
     if (code != 200 && code != 206) {
         connection.disconnect()
-        throw IOException("服务器返回 $code")
+        throw IOException("HTTP $code")
     }
     Response(code, connection.inputStream)
 }
@@ -68,18 +68,18 @@ class ModelDownloader(private val fetcher: Fetcher = HttpFetcher) {
                         }
                     }
                 }
-                if (part.length() != model.size) throw IOException("下载不完整")
+                if (part.length() != model.size) throw IOException("Incomplete download")
                 if (sha256(part) != model.sha256) {
                     part.delete()
-                    throw IOException("文件校验失败")
+                    throw IOException("Checksum mismatch")
                 }
-                if (!part.renameTo(target)) throw IOException("无法保存文件")
+                if (!part.renameTo(target)) throw IOException("Cannot save the file")
                 return@withContext
             } catch (e: IOException) {
                 failure = e
             }
         }
-        throw failure ?: IOException("没有可用的下载地址")
+        throw failure ?: IOException("No download source")
     }
 
     private fun sha256(file: File): String {
