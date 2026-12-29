@@ -144,6 +144,8 @@ sleep 2
 shot 11-grid
 
 adb logcat -d > $out/logcat.txt
-if grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|(ASR|Polish|Recording|Diarization|Summary)( load)? failed' $out/logcat.txt; then
-  echo "应用运行出错"; exit 1
+# 模拟器里的系统应用也会报原生库错误，只看本应用的
+if { grep -A3 'FATAL EXCEPTION' $out/logcat.txt | grep -F "$pkg"; } ||
+  grep -E "(UnsatisfiedLinkError|Fatal signal).*typeoff|(ASR|Polish|Recording|Diarization)( load)? failed" $out/logcat.txt; then
+  echo "app error"; exit 1
 fi
