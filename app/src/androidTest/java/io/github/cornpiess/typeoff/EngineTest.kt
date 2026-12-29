@@ -57,7 +57,8 @@ class EngineTest {
             val result = engine.recognize(samples, 16_000)
             val text = result.tokens.joinToString("")
             Log.i("EngineTest", "$model ${System.currentTimeMillis() - started}ms: $text")
-            assertTrue("$model $text", text.contains("开") && result.times.size == result.tokens.size)
+            // Qwen3-ASR may answer in Traditional Chinese
+            assertTrue("$model $text", listOf("开", "開").any(text::contains) && result.times.size == result.tokens.size)
             engine.release()
             File(root, model.directory).deleteRecursively()
         }

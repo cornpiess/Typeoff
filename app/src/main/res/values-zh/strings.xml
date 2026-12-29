@@ -140,7 +140,7 @@
     <string name="asr_xasr">X-ASR</string>
     <string name="asr_xasr_hint">中英文。噪声里略好，慢约 2 倍。</string>
     <string name="asr_qwen">Qwen3-ASR 0.6B</string>
-    <string name="asr_qwen_hint">多语种，抗噪较好，但慢约 15 倍，建议高端机。</string>
+    <string name="asr_qwen_hint">多语种，抗噪较好，但慢很多，中文有时输出繁体，建议高端机。</string>
     <string name="section_llm">整理模型</string>
     <string name="llm_default">Qwen3.5 0.8B（默认）</string>
     <string name="llm_default_hint">轻度校对。小而快。</string>

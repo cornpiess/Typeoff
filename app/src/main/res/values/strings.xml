@@ -146,7 +146,7 @@
     <string name="asr_xasr">X-ASR</string>
     <string name="asr_xasr_hint">Chinese and English. Slightly better in noise, about 2× slower.</string>
     <string name="asr_qwen">Qwen3-ASR 0.6B</string>
-    <string name="asr_qwen_hint">Many languages, strong in noise, but about 15× slower. High-end phones only.</string>
+    <string name="asr_qwen_hint">Many languages, strong in noise, but much slower, and Chinese may come out in Traditional characters.</string>
     <string name="section_llm">Text model</string>
     <string name="llm_default">Qwen3.5 0.8B (default)</string>
     <string name="llm_default_hint">Light proofreading. Small and fast.</string>
